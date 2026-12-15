@@ -68,7 +68,7 @@ After testing, you can stop the MySQL DB System to pause compute charges while p
 
 The Terraform stack supplies the private network, MySQL, Valkey, and the private OCIR repository. Run the infrastructure workflow before the first deployment. Container Instances can pull images through an OCI resource-principal policy or through the optional `OCIR_PULL_USERNAME` and `OCIR_PULL_TOKEN` deployment secrets. The workflow supplies those credentials to OCI image-pull settings, outside the PHP container environment.
 
-In the GitHub `oci-infra` environment, set `DB_APP_PASSWORD` to a generated password for the least-privilege application user. Keep it stable during rolling updates. The deploy workflow reads the MySQL administrator password and Valkey password from the existing secrets, and the endpoint addresses from the private Terraform state. Only the ephemeral schema initializer receives the administrator credential.
+In the GitHub `oci-infra` environment, set `DB_APP_PASSWORD` to a generated password with uppercase and lowercase letters, digits, and a special character for the least-privilege application user. Keep it stable during rolling updates. The deploy workflow reads the MySQL administrator password and Valkey password from the existing secrets, and the endpoint addresses from the private Terraform state. Only the ephemeral schema initializer receives the administrator credential.
 
 | Workflow operation | What it does |
 | --- | --- |
@@ -82,8 +82,8 @@ During a rollout, the workflow registers a replacement, waits for its `/ready` c
 
 1. Publish a baseline image, then run **OCI rolling deployment** with `deploy` and the baseline image digest.
 2. The default listener is private and can be accessed through OCI Bastion port forwarding. For a public IP on this counter-only demo, set `OCI_BROWSER_HTTP_CIDR` in the `oci-infra` environment and apply Terraform before creating the live load balancer. Use your browser's public IPv4 address with a `/32` prefix to restrict access. Open the resulting HTTP URL and refresh it to see the session and database counters grow.
-3. Set the repository variable `OCI_AUTO_DEPLOY_ENABLED` to `true` for the live test. A push to `main` then builds, publishes, and deploys the new digest in order.
-4. Keep refreshing the same browser session while the release and instance names change. `session_visits` should keep increasing. Run `cleanup` at the end of the live test and disable the automatic deployment variable if the demo should stay stopped.
+3. Commit and push a change to `main`. Wait for the new image to be published, then dispatch `deploy` with that build's digest. Environments approved for continuous deployment can set the repository variable `OCI_AUTO_DEPLOY_ENABLED` to `true` to trigger this step after every successful main build.
+4. Keep refreshing the same browser session while the release and instance names change. `session_visits` should keep increasing. Run `cleanup` at the end of the live test. If continuous deployment is enabled, disable it before cleanup when the demo should stay stopped.
 
 The demo listener uses HTTP and is intended for demonstration data. PHP still uses TLS to contact MySQL and Valkey. With the OCI-managed MySQL self-signed certificate, the workflow requires a negotiated TLS connection on the private network. To verify the MySQL host and CA as well, configure the database certificate and set `DB_CA_PEM` in the deployment environment. A production public endpoint needs an HTTPS listener, hostname, certificate, and appropriate ingress rules. [OCI Bastion port forwarding](https://docs.oracle.com/en-us/iaas/Content/Bastion/Tasks/create-session-port-forwarding.htm) · [OCI MySQL security certificates](https://docs.oracle.com/en-us/iaas/mysql-database/doc/updating-security-certificate.html)
 

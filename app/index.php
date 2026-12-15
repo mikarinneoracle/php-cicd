@@ -93,6 +93,7 @@ try {
             echo json_encode([
                 'instance' => setting('INSTANCE_NAME', gethostname()),
                 'release' => setting('RELEASE_ID', 'local'),
+                'change-description' => 'Added this field in the live rolling update test.',
                 'session_visits' => $sessionVisits,
                 'database_visits' => $total,
             ], JSON_THROW_ON_ERROR);
