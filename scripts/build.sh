@@ -2,17 +2,10 @@
 set -euo pipefail
 
 case "${1:-}" in
-  test)
-    export APP_IMAGE=php-cicd:ci
-    export COMPOSE_PROJECT_NAME="php-cicd-test-$$"
-    docker build --provenance=false --tag "$APP_IMAGE" .
-    docker run --rm "$APP_IMAGE" php -l /var/www/html/index.php
-    trap 'docker compose down --volumes' EXIT
-    docker compose up -d
-    if ! bash scripts/test.sh; then
-      docker compose logs --tail=30
-      exit 1
-    fi
+  build)
+    artifact=${APP_IMAGE:-php-cicd:ci}
+    docker build --provenance=false --tag "$artifact" .
+    docker run --rm "$artifact" php -l /var/www/html/index.php
     ;;
   publish)
     : "${OCI_REGION:?Set OCI_REGION}"
@@ -38,7 +31,7 @@ case "${1:-}" in
     printf '%s' "$OCIR_AUTH_TOKEN" | docker login "$host" -u "$OCIR_USERNAME" --password-stdin
     artifact=${APP_IMAGE:-php-cicd:ci}
     if [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$artifact")" != "linux/amd64" ]]; then
-      echo "Run the test build on a linux/amd64 runner before publishing." >&2
+      echo "Build the image on a linux/amd64 runner before publishing." >&2
       exit 1
     fi
     docker image tag "$artifact" "$image:$IMAGE_TAG"
@@ -54,7 +47,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    echo "Usage: bash scripts/build.sh test|publish" >&2
+    echo "Usage: bash scripts/build.sh build|publish" >&2
     exit 2
     ;;
 esac

@@ -2,24 +2,22 @@
 
 The PHP demo returns the name of the container that handled the request, a per-browser session counter, and a shared MySQL visit counter. Valkey stores PHP session data. The `/live` endpoint checks that PHP responds, and `/ready` checks the MySQL table and the Valkey connection. The demo stores no user information.
 
-## Test locally
+## Build and test
 
-You need Docker, Compose v2, curl, and jq.
+Build the image and check PHP syntax with Docker.
 
 ```sh
-bash scripts/build.sh test
+bash scripts/build.sh build
 ```
 
-The test starts two PHP containers, MySQL 8.4, and Valkey 8.1. It sends a request to container A, stops A, and sends the next request to B with the same cookie. The container names must differ, the session counter must go from 1 to 2, and the MySQL counter must increase by one. The test uses a dedicated Compose project with automatically assigned loopback ports and removes the test containers afterward. The Compose passwords are for local testing only.
-
-To leave the demo running for a browser test, run `docker build -t php-cicd:local .` and `docker compose up -d`. Find the local addresses with `docker compose port app-a 80` and `docker compose port app-b 80`.
+The [`test` branch](https://github.com/mikarinneoracle/php-cicd/tree/test) contains the Docker Compose integration test. It starts two PHP containers, MySQL and Valkey, then uses the same session cookie before and after stopping one PHP container. The main branch builds and publishes the OCI deployment image.
 
 ## GitHub Actions
 
-- **Build PHP image** tests pull requests without OCI credentials. On `main`, it tests and pushes the same Linux/AMD64 image to a private OCIR repository. The tag is the Git commit SHA, and the job summary shows the image digest.
+- **Build PHP image** builds and checks PHP syntax for pull requests without OCI credentials. On `main`, it pushes the built Linux/AMD64 image to a private OCIR repository. The tag is the Git commit SHA, and the job summary shows the image digest.
 - **OCI infrastructure** runs on demand from `main`. Choose `plan` to preview changes or `apply` to compute and apply a fresh plan. Public Actions logs show change counts and a generic message on failure. Run the same plan locally against the shared state to view resource-level details privately.
 
-Create GitHub environments named `oci-infra` and `ocir`. Limit both environments to deployments from `main`. Scope the OCI signing identity and the OCIR publishing identity to their respective tasks. Pull requests from forks of a public source repository run only the test job.
+Create GitHub environments named `oci-infra` and `ocir`. Limit both environments to deployments from `main`. Scope the OCI signing identity and the OCIR publishing identity to their respective tasks. Pull requests from forks of a public source repository run only the build job.
 
 | Environment | Secret | Value |
 | --- | --- | --- |
@@ -77,8 +75,8 @@ The build workflow produces the image. Provision the Container Instances and Loa
 
 ## Bitbucket
 
-The OCI CLI Marketplace action is useful for individual OCI CLI commands. This project uses Docker for building and publishing the image, Terraform for provisioning, and Bash scripts that run in either CI system. Use a Linux/AMD64 Bitbucket runner with Docker, Compose v2, and access to locally published Compose ports. Use Terraform 1.15.8 for the infrastructure step. Store the corresponding secrets as secured deployment variables.
+The OCI CLI Marketplace action is useful for individual OCI CLI commands. This project uses Docker for building and publishing the image, Terraform for provisioning, and Bash scripts that run in either CI system. Use a Linux/AMD64 Bitbucket runner with Docker. Use Terraform 1.15.8 for the infrastructure step. Store the corresponding secrets as secured deployment variables.
 
-On the trusted branch, run `bash scripts/build.sh test` and then `IMAGE_TAG="$BITBUCKET_COMMIT" bash scripts/build.sh publish` in the same step. A manual infrastructure pipeline can run `bash scripts/infra.sh plan` or `bash scripts/infra.sh apply` with the same OCI state.
+On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$BITBUCKET_COMMIT" bash scripts/build.sh publish` in the same step. A manual infrastructure pipeline can run `bash scripts/infra.sh plan` or `bash scripts/infra.sh apply` with the same OCI state.
 
 [OCIR Docker login](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm) · [Connecting to OCI Cache](https://docs.oracle.com/en-us/iaas/Content/ocicache/connecttocluster.htm) · [Terraform OCI backend](https://developer.hashicorp.com/terraform/language/backend/oci) · [Bitbucket variables and secrets](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
