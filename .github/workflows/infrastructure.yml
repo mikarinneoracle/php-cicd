@@ -42,6 +42,7 @@ jobs:
           OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
           OCI_STATE_BUCKET: ${{ secrets.OCI_STATE_BUCKET }}
           OCIR_REPOSITORY: ${{ vars.OCIR_REPOSITORY }}
+          TF_VAR_browser_http_cidr: ${{ secrets.OCI_BROWSER_HTTP_CIDR }}
           TF_VAR_mysql_certificate_id: ${{ secrets.MYSQL_CERTIFICATE_OCID }}
           TF_VAR_mysql_admin_password: ${{ secrets.MYSQL_ADMIN_PASSWORD }}
           TF_VAR_cache_password: ${{ secrets.CACHE_PASSWORD }}

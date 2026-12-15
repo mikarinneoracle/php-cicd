@@ -125,6 +125,7 @@ output "runtime" {
     app_subnet_id  = oci_core_subnet.app.id
     app_nsg_id     = oci_core_network_security_group.role["app"].id
     lb_subnet_id   = oci_core_subnet.lb.id
+    browser_http   = var.browser_http_cidr != ""
     lb_nsg_id      = oci_core_network_security_group.role["lb"].id
     mysql_id       = oci_mysql_mysql_db_system.app.id
     mysql_host     = "mysql.${oci_core_subnet.mysql.dns_label}.${oci_core_vcn.app.dns_label}.oraclevcn.com"

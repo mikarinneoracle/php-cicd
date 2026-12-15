@@ -248,6 +248,7 @@ class Deployment:
 
     def ensure_lb(self):
         lb = self.find_lb()
+        private = self.scope != "live" or not self.runtime.get("browser_http")
         if not lb:
             m = oci.load_balancer.models
             self.wait_lb_work(self.lb.create_load_balancer(m.CreateLoadBalancerDetails(
@@ -255,8 +256,8 @@ class Deployment:
                 display_name=self.prefix,
                 shape_name="flexible",
                 shape_details=m.ShapeDetails(minimum_bandwidth_in_mbps=10, maximum_bandwidth_in_mbps=10),
-                is_private=True,
-                subnet_ids=[self.runtime["app_subnet_id"]],
+                is_private=private,
+                subnet_ids=[self.runtime["app_subnet_id"] if private else self.runtime["lb_subnet_id"]],
                 network_security_group_ids=[self.runtime["lb_nsg_id"]],
                 backend_sets={BACKEND_SET: m.BackendSetDetails(
                     policy="ROUND_ROBIN", backends=[],
@@ -271,8 +272,8 @@ class Deployment:
                 freeform_tags=self.tags,
             )))
             lb = self.find_lb()
-        if lb is None or not lb.is_private:
-            raise RuntimeError("A private deployment load balancer is required")
+        if lb is None or lb.is_private != private:
+            raise RuntimeError("The load balancer does not match the configured visibility")
         return lb
 
     def register(self, lb_id, ip):
@@ -415,7 +416,7 @@ def main():
             deployment.bootstrap(args.image)
         balance = deployment.ensure_lb()
         deployment.roll(balance, args.image, args.image.removeprefix("sha256:")[:16])
-        print("Private application listener is ready", flush=True)
+        print("Application listener is ready", flush=True)
     else:
         deployment.cleanup()
         if args.stop_mysql:

@@ -72,7 +72,7 @@ In the GitHub `oci-infra` environment, set `DB_APP_PASSWORD` to a generated pass
 
 | Workflow operation | What it does |
 | --- | --- |
-| `deploy` | Starts MySQL if necessary, initializes the schema on the first deployment, and places two Container Instances in different fault domains behind a private HTTP Load Balancer. Requires an OCIR `sha256:…` digest. |
+| `deploy` | Starts MySQL if necessary, initializes the schema on the first deployment, and places two Container Instances in different fault domains behind an HTTP Load Balancer. Requires an OCIR `sha256:…` digest. |
 | `test` | Takes baseline and target image digests, sets up an isolated private load balancer, and sends requests with one session cookie through both generations. Cleans up the test instances and stops MySQL if the test started it. |
 | `cleanup` | Removes the live demo instances and load balancer. Stops MySQL when `stop_mysql` is selected. Valkey is shared with the environment and continues running. |
 
@@ -81,11 +81,11 @@ During a rollout, the workflow registers a replacement, waits for its `/ready` c
 ### Live browser test
 
 1. Publish a baseline image, then run **OCI rolling deployment** with `deploy` and the baseline image digest.
-2. Open the private LB through an approved connection, such as OCI Bastion port forwarding to port 80. For a local forward, open the assigned `http://localhost:<port>/` URL and refresh it to see the JSON session and database counters grow.
+2. The default listener is private and can be accessed through OCI Bastion port forwarding. For a public IP on this counter-only demo, set `OCI_BROWSER_HTTP_CIDR` in the `oci-infra` environment and apply Terraform before creating the live load balancer. Use your browser's public IPv4 address with a `/32` prefix to restrict access. Open the resulting HTTP URL and refresh it to see the session and database counters grow.
 3. Set the repository variable `OCI_AUTO_DEPLOY_ENABLED` to `true` for the live test. A push to `main` then builds, publishes, and deploys the new digest in order.
 4. Keep refreshing the same browser session while the release and instance names change. `session_visits` should keep increasing. Run `cleanup` at the end of the live test and disable the automatic deployment variable if the demo should stay stopped.
 
-The demo listener uses private HTTP and expects access through a trusted network or the tunnel. PHP still uses TLS to contact MySQL and Valkey. With the OCI-managed MySQL self-signed certificate, the workflow requires a negotiated TLS connection on the private network. To verify the MySQL host and CA as well, configure the database certificate and set `DB_CA_PEM` in the deployment environment. Public browser access needs a separate HTTPS listener, hostname, certificate, and ingress rules. [OCI Bastion port forwarding](https://docs.oracle.com/en-us/iaas/Content/Bastion/Tasks/create-session-port-forwarding.htm) · [OCI MySQL security certificates](https://docs.oracle.com/en-us/iaas/mysql-database/doc/updating-security-certificate.html)
+The demo listener uses HTTP and is intended for demonstration data. PHP still uses TLS to contact MySQL and Valkey. With the OCI-managed MySQL self-signed certificate, the workflow requires a negotiated TLS connection on the private network. To verify the MySQL host and CA as well, configure the database certificate and set `DB_CA_PEM` in the deployment environment. A production public endpoint needs an HTTPS listener, hostname, certificate, and appropriate ingress rules. [OCI Bastion port forwarding](https://docs.oracle.com/en-us/iaas/Content/Bastion/Tasks/create-session-port-forwarding.htm) · [OCI MySQL security certificates](https://docs.oracle.com/en-us/iaas/mysql-database/doc/updating-security-certificate.html)
 
 ## Bitbucket
 
