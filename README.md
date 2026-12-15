@@ -29,7 +29,7 @@ Luo GitHubiin environmentit `oci-infra` ja `ocir`. Rajaa molempien deployment br
 | `oci-infra` | `OCI_API_PRIVATE_KEY` | Valitun profiilin API signing key PEM-tiedoston sisältö |
 | `oci-infra` | `OCI_NAMESPACE` | Tenancyn Object Storage -namespace |
 | `oci-infra` | `OCI_STATE_BUCKET` | Frankfurtissa sijaitseva yksityinen state-bucket |
-| `oci-infra` | `MYSQL_ADMIN_PASSWORD` | MySQL:n admin-salasana |
+| `oci-infra` | `MYSQL_ADMIN_PASSWORD` | MySQL:n vahva 8–32 merkin admin-salasana |
 | `oci-infra` | `CACHE_PASSWORD` | Generoitu vähintään 24 merkin Valkey-salasana |
 | `oci-infra` | `MYSQL_CERTIFICATE_OCID` | Valinnainen OCI Certificates -varmenteen OCID |
 | `ocir` | `OCIR_USERNAME` | Koko OCIR-login, joka alkaa namespacella, esim. `namespace/domain/user` |

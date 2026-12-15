@@ -27,6 +27,11 @@ variable "compartment_id" {
 variable "mysql_admin_password" {
   type      = string
   sensitive = true
+
+  validation {
+    condition     = length(var.mysql_admin_password) >= 8 && length(var.mysql_admin_password) <= 32
+    error_message = "Use an OCI MySQL admin password of 8 to 32 characters."
+  }
 }
 
 variable "cache_password" {
