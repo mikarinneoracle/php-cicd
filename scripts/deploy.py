@@ -324,6 +324,7 @@ class Deployment:
         ))
 
     def retire(self, lb_id, instance, replacement):
+        instance = self.ci.get_container_instance(instance.id).data
         if instance.vnics:
             ip = self.private_ip(instance)
             backend = if_found(self.lb.get_backend, lb_id, BACKEND_SET, f"{ip}:80")
@@ -379,6 +380,7 @@ class Deployment:
         print(f"Release {release} has two healthy backends", flush=True)
 
     def retire_failed_candidate(self, lb_id, instance):
+        instance = self.ci.get_container_instance(instance.id).data
         if instance.vnics:
             name = f"{self.private_ip(instance)}:80"
             if if_found(self.lb.get_backend, lb_id, BACKEND_SET, name):
