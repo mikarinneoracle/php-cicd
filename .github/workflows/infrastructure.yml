@@ -1,0 +1,47 @@
+name: OCI infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Terraform operation
+        type: choice
+        options: [plan, apply]
+        required: true
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-cicd-oci-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  infrastructure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: oci-infra
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - run: bash scripts/infra.sh "$OPERATION"
+        env:
+          OPERATION: ${{ inputs.operation }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+          OCI_CLI_CONFIG: ${{ secrets.OCI_CLI_CONFIG }}
+          OCI_API_PRIVATE_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+          OCI_CONFIG_PROFILE: ${{ vars.OCI_CONFIG_PROFILE }}
+          OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+          OCI_STATE_BUCKET: ${{ secrets.OCI_STATE_BUCKET }}
+          OCIR_REPOSITORY: ${{ vars.OCIR_REPOSITORY }}
+          TF_VAR_mysql_certificate_id: ${{ secrets.MYSQL_CERTIFICATE_OCID }}
+          TF_VAR_mysql_admin_password: ${{ secrets.MYSQL_ADMIN_PASSWORD }}
+          TF_VAR_cache_password: ${{ secrets.CACHE_PASSWORD }}

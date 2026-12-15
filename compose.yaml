@@ -1,0 +1,35 @@
+x-app: &app
+  image: ${APP_IMAGE:-php-cicd:local}
+  environment:
+    DB_HOST: mysql
+    DB_PASSWORD: local-db-only
+    DB_TLS: "false"
+    CACHE_HOST: cache
+    CACHE_PASSWORD: local-cache-only
+    CACHE_TLS: "false"
+    COOKIE_SECURE: "false"
+  depends_on:
+    - mysql
+    - cache
+
+services:
+  app-a:
+    <<: *app
+    ports:
+      - "127.0.0.1::80"
+  app-b:
+    <<: *app
+    ports:
+      - "127.0.0.1::80"
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: local-root-only
+      MYSQL_DATABASE: php_cicd
+      MYSQL_USER: php_cicd
+      MYSQL_PASSWORD: local-db-only
+    volumes:
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+  cache:
+    image: valkey/valkey:8.1
+    command: ["valkey-server", "--requirepass", "local-cache-only"]

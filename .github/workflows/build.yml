@@ -1,0 +1,44 @@
+name: Build PHP image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: bash scripts/build.sh test
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: ocir
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: bash scripts/build.sh test
+      - id: publish
+        run: bash scripts/build.sh publish
+        env:
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
+          OCIR_REPOSITORY: ${{ vars.OCIR_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+      - name: Record published digest
+        run: printf 'Image digest `%s`\n' "${IMAGE##*@}" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
