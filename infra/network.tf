@@ -104,6 +104,7 @@ resource "oci_core_network_security_group" "role" {
 
 locals {
   connections = {
+    app_to_lb    = { from = "app", to = "lb", port = 80 }
     lb_to_app    = { from = "lb", to = "app", port = 80 }
     app_to_cache = { from = "app", to = "cache", port = 6379 }
   }

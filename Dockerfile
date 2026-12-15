@@ -7,3 +7,4 @@ RUN docker-php-ext-install pdo_mysql \
 
 COPY app/apache.conf /etc/apache2/conf-enabled/php-cicd.conf
 COPY app/index.php /var/www/html/index.php
+COPY app/database.php app/bootstrap.php app/probe.php db/schema.sql /opt/php-cicd/

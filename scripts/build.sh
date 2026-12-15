@@ -4,8 +4,12 @@ set -euo pipefail
 case "${1:-}" in
   build)
     artifact=${APP_IMAGE:-php-cicd:ci}
-    docker build --provenance=false --tag "$artifact" .
+    revision=$(git rev-parse HEAD)
+    docker build --provenance=false --label "org.opencontainers.image.revision=$revision" --tag "$artifact" .
     docker run --rm "$artifact" php -l /var/www/html/index.php
+    for script in database bootstrap probe; do
+      docker run --rm "$artifact" php -l "/opt/php-cicd/$script.php"
+    done
     ;;
   publish)
     : "${OCI_REGION:?Set OCI_REGION}"
@@ -43,7 +47,7 @@ case "${1:-}" in
     fi
     printf '%s@%s\n' "$image" "$digest"
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-      printf 'image=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+      printf 'image=%s@%s\ndigest=%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
     fi
     ;;
   *)

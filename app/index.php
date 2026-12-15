@@ -2,37 +2,7 @@
 
 declare(strict_types=1);
 
-function setting(string $name, ?string $default = null): string
-{
-    $value = getenv($name);
-    if ($value !== false && $value !== '') {
-        return $value;
-    }
-    return $default ?? throw new RuntimeException("Missing setting: $name");
-}
-
-function database(): PDO
-{
-    $options = [PDO::ATTR_TIMEOUT => 3];
-    if (setting('DB_TLS', 'true') === 'true') {
-        $ca = setting('DB_CA_FILE');
-        if (!is_readable($ca)) {
-            throw new RuntimeException('MySQL CA file is unreadable');
-        }
-        $options[PDO::MYSQL_ATTR_SSL_CA] = $ca;
-        $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
-    }
-
-    $host = setting('DB_HOST');
-    $port = (int) setting('DB_PORT', '3306');
-
-    return new PDO(
-        "mysql:host=$host;port=$port;dbname=php_cicd;charset=utf8mb4",
-        setting('DB_USER', 'php_cicd'),
-        setting('DB_PASSWORD'),
-        $options,
-    );
-}
+require '/opt/php-cicd/database.php';
 
 function cacheEndpoint(): string
 {
@@ -121,7 +91,8 @@ try {
             $db->exec('UPDATE counters SET visits = LAST_INSERT_ID(visits + 1) WHERE id = 1');
             $total = (int) $db->query('SELECT LAST_INSERT_ID()')->fetchColumn();
             echo json_encode([
-                'instance' => gethostname(),
+                'instance' => setting('INSTANCE_NAME', gethostname()),
+                'release' => setting('RELEASE_ID', 'local'),
                 'session_visits' => $sessionVisits,
                 'database_visits' => $total,
             ], JSON_THROW_ON_ERROR);

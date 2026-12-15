@@ -1,0 +1,73 @@
+name: OCI rolling deployment
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Immutable OCIR image digest
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Deploy, test a rolling replacement, or remove the live demo
+        type: choice
+        options: [deploy, test, cleanup]
+        default: deploy
+      image:
+        description: Target image digest (sha256:...)
+        type: string
+      baseline:
+        description: Baseline image digest for the rolling test
+        type: string
+      stop_mysql:
+        description: Stop MySQL after removing the live demo
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-cicd-oci-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  deployment:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: oci-infra
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install 'oci==2.187.0'
+      - name: Run OCI deployment
+        env:
+          OPERATION: ${{ inputs.operation || 'deploy' }}
+          IMAGE_DIGEST: ${{ inputs.image }}
+          BASELINE_DIGEST: ${{ inputs.baseline }}
+          STOP_MYSQL: ${{ inputs.stop_mysql }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+          OCI_CLI_CONFIG: ${{ secrets.OCI_CLI_CONFIG }}
+          OCI_API_PRIVATE_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+          OCI_CONFIG_PROFILE: ${{ vars.OCI_CONFIG_PROFILE }}
+          OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+          OCI_STATE_BUCKET: ${{ secrets.OCI_STATE_BUCKET }}
+          MYSQL_ADMIN_PASSWORD: ${{ secrets.MYSQL_ADMIN_PASSWORD }}
+          DB_APP_PASSWORD: ${{ secrets.DB_APP_PASSWORD }}
+          DB_CA_PEM: ${{ secrets.DB_CA_PEM }}
+          CACHE_PASSWORD: ${{ secrets.CACHE_PASSWORD }}
+        run: |
+          case "$OPERATION" in
+            deploy) python3 scripts/deploy.py deploy --image "$IMAGE_DIGEST" ;;
+            test) python3 scripts/deploy.py test --scope "test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+              --image "$IMAGE_DIGEST" --baseline "$BASELINE_DIGEST" ;;
+            cleanup)
+              args=()
+              if [[ "$STOP_MYSQL" == true ]]; then args+=(--stop-mysql); fi
+              python3 scripts/deploy.py cleanup "${args[@]}"
+              ;;
+          esac

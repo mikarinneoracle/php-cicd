@@ -2,3 +2,8 @@
 !app/
 !app/index.php
 !app/apache.conf
+!app/database.php
+!app/bootstrap.php
+!app/probe.php
+!db/
+!db/schema.sql
