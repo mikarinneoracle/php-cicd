@@ -1,80 +1,84 @@
-# PHP, MySQL ja jaetut sessiot OCI:ssa
+# PHP with MySQL and shared sessions on OCI
 
-PHP-demo palauttaa palvelleen kontin nimen, selaimen sessiolaskurin ja MySQL:n yhteisen käyntilaskurin. Valkey säilyttää PHP-session. `/live` tarkistaa PHP:n ja `/ready` tarkistaa MySQL-taulun sekä Valkey-yhteyden. Demo ei tallenna käyttäjätietoja.
+The PHP demo returns the name of the container that handled the request, a per-browser session counter, and a shared MySQL visit counter. Valkey stores PHP session data. The `/live` endpoint checks that PHP responds, and `/ready` checks the MySQL table and the Valkey connection. The demo stores no user information.
 
-## Testaa paikallisesti
+## Test locally
 
-Tarvitset Dockerin, Compose v2:n, curlin ja jq:n.
+You need Docker, Compose v2, curl, and jq.
 
 ```sh
 bash scripts/build.sh test
 ```
 
-Testi käynnistää kaksi PHP-konttia, MySQL 8.4:n ja Valkey 8.1:n. Se tekee pyynnön konttiin A, pysäyttää sen ja tekee seuraavan pyynnön konttiin B samalla evästeellä. Odotettu tulos on eri konttitunnus, session laskuri 1 → 2 ja MySQL-laskurin kasvu yhdellä. Testi käyttää omaa Compose-projektia, vapaita paikallisia portteja ja purkaa testikontit lopuksi. Composen salasanat on tarkoitettu paikalliseen testiin.
+The test starts two PHP containers, MySQL 8.4, and Valkey 8.1. It sends a request to container A, stops A, and sends the next request to B with the same cookie. The container names must differ, the session counter must go from 1 to 2, and the MySQL counter must increase by one. The test uses a dedicated Compose project with automatically assigned loopback ports and removes the test containers afterward. The Compose passwords are for local testing only.
 
-Jos haluat jättää demon käyntiin selainta varten, aja `docker build -t php-cicd:local .` ja `docker compose up -d`. Näet selaimelle avattavat osoitteet komennoilla `docker compose port app-a 80` ja `docker compose port app-b 80`.
+To leave the demo running for a browser test, run `docker build -t php-cicd:local .` and `docker compose up -d`. Find the local addresses with `docker compose port app-a 80` and `docker compose port app-b 80`.
 
 ## GitHub Actions
 
-- **Build PHP image** testaa pull requestit ilman OCI-tunnuksia. `main`-haarassa se testaa ja työntää saman Linux/AMD64-imagen yksityiseen OCIR-repositorioon. Tagina on commitin SHA. Jobin yhteenvedossa näkyy digest.
-- **OCI infrastructure** käynnistetään käsin `main`-haarasta. `plan` laskee muutokset. `apply` laskee uuden planin ja ajaa sen. Julkisessa Actions-lokissa näkyvät vain muutosten määrät ja yleinen virheilmoitus. Tarkan planin voi ajaa yksityisesti paikalliselta koneelta samaa statea vasten.
+- **Build PHP image** tests pull requests without OCI credentials. On `main`, it tests and pushes the same Linux/AMD64 image to a private OCIR repository. The tag is the Git commit SHA, and the job summary shows the image digest.
+- **OCI infrastructure** runs on demand from `main`. Choose `plan` to preview changes or `apply` to compute and apply a fresh plan. Public Actions logs show change counts and a generic message on failure. Run the same plan locally against the shared state to view resource-level details privately.
 
-Luo GitHubiin environmentit `oci-infra` ja `ocir`. Rajaa molempien deployment branchiksi `main`. Rajaa OCI-avaimen ja OCIR-tokenin IAM-oikeudet niiden tehtäviin. Julkisen lähdekoodirepon fork-PR:t käyttävät vain testijobia.
+Create GitHub environments named `oci-infra` and `ocir`. Limit both environments to deployments from `main`. Scope the OCI signing identity and the OCIR publishing identity to their respective tasks. Pull requests from forks of a public source repository run only the test job.
 
-| Environment | Secret | Arvo |
+| Environment | Secret | Value |
 | --- | --- | --- |
-| Molemmat | `OCI_REGION` | `eu-frankfurt-1` |
-| `oci-infra` | `OCI_COMPARTMENT_OCID` | Kompartmentin OCID OCI Consolesta |
-| `oci-infra` | `OCI_CLI_CONFIG` | Yksi API-avainprofiili tiedostosta `~/.oci/config` |
-| `oci-infra` | `OCI_API_PRIVATE_KEY` | Valitun profiilin API signing key PEM-tiedoston sisältö |
-| `oci-infra` | `OCI_NAMESPACE` | Tenancyn Object Storage -namespace |
-| `oci-infra` | `OCI_STATE_BUCKET` | Frankfurtissa sijaitseva yksityinen state-bucket |
-| `oci-infra` | `MYSQL_ADMIN_PASSWORD` | MySQL:n vahva 8–32 merkin admin-salasana |
-| `oci-infra` | `CACHE_PASSWORD` | Generoitu vähintään 24 merkin Valkey-salasana |
-| `oci-infra` | `MYSQL_CERTIFICATE_OCID` | Valinnainen OCI Certificates -varmenteen OCID |
-| `ocir` | `OCIR_USERNAME` | Koko OCIR-login, joka alkaa namespacella, esim. `namespace/domain/user` |
-| `ocir` | `OCIR_AUTH_TOKEN` | OCI:n auth token Dockerin kirjautumiseen |
+| Both | `OCI_REGION` | `eu-frankfurt-1` |
+| `oci-infra` | `OCI_COMPARTMENT_OCID` | Compartment OCID from the OCI Console |
+| `oci-infra` | `OCI_CLI_CONFIG` | One API key profile from `~/.oci/config` |
+| `oci-infra` | `OCI_API_PRIVATE_KEY` | Contents of the selected profile's API signing key PEM file |
+| `oci-infra` | `OCI_NAMESPACE` | Tenancy Object Storage namespace |
+| `oci-infra` | `OCI_STATE_BUCKET` | Private Terraform state bucket in Frankfurt |
+| `oci-infra` | `MYSQL_ADMIN_PASSWORD` | Strong MySQL administrator password of 8 to 32 characters |
+| `oci-infra` | `CACHE_PASSWORD` | Generated Valkey password of at least 24 characters |
+| `oci-infra` | `MYSQL_CERTIFICATE_OCID` | Optional OCI Certificates certificate OCID |
+| `ocir` | `OCIR_USERNAME` | Full OCIR login starting with the namespace, for example `namespace/domain/user` |
+| `ocir` | `OCIR_AUTH_TOKEN` | OCI auth token for Docker login |
 
-Profiilin nimi on oletuksena `DEFAULT`. Jos käytät nimettyä profiilia, aseta environment variable `OCI_CONFIG_PROFILE`. Jos vaihdat OCIR-repositorion nimen oletuksesta `php-cicd`, aseta `OCIR_REPOSITORY` molempiin environmenteihin. GH CLI:llä voit syöttää tiedoston sisällön suoraan standard inputista. Korvaa esimerkin PEM-polku valitun profiilin `key_file`-polulla. Jos configissa on useita profiileja, poimi vain tähän käyttöön tarkoitettu profiili.
+The default OCI profile is `DEFAULT`. To use a named profile, set the `OCI_CONFIG_PROFILE` environment variable in GitHub. If you change the default OCIR repository name from `php-cicd`, set the same `OCIR_REPOSITORY` variable in both environments. GitHub CLI can read secret values from standard input. Replace the example PEM path below with the selected profile's `key_file` path. If your config contains several profiles, extract the profile for this workflow into its own file before uploading it.
 
 ```sh
 gh secret set OCI_CLI_CONFIG --env oci-infra < ~/.oci/config
 gh secret set OCI_API_PRIVATE_KEY --env oci-infra < ~/.oci/php-cicd-api-key.pem
 ```
 
-Infraskripti käyttää secreteistä valitun profiilin käyttäjä- ja tenancy-OCID:ta sekä fingerprintiä. PEM kirjoitetaan vain tilapäiseen hakemistoon. CI käyttää `OCI_REGION`-secretiä ja erikseen annettua PEM:iä. Paikallinen ajo tukee `~/.oci/config`-tiedostoa suoraan. Käytä API-avainprofiilia, jonka PEM ei vaadi passphrasea.
+The infrastructure script reads the user OCID, tenancy OCID, and fingerprint from the selected profile. It writes the signing key to a temporary directory. In CI, it reads the region and signing key from their dedicated secrets. A local run can read `~/.oci/config` directly. Use an API key profile with an unencrypted PEM.
 
-## OCI-ympäristö
+## OCI environment
 
-Luo tai valitse yksityinen Object Storage -bucket Frankfurtista statea varten ennen ensimmäistä plania. Ota bucketissa versionointi käyttöön ja rajaa pääsy infraidentiteetille. State voi sisältää tietokannan admin-salasanan. Terraform lukitsee staten bucketissa. Pidä sama bucket ja avain myös Bitbucketiin siirryttäessä.
+Create or select a private Object Storage bucket in Frankfurt before running the first plan. Enable object versioning and limit access to the infrastructure identity. Terraform state can contain the MySQL administrator password. Terraform locks the state in the bucket. Keep the same bucket and object key if you move to Bitbucket.
 
-Terraform määrittelee seuraavat resurssit.
+Terraform defines the following resources.
 
-- VCN, yksityiset sovellus-, MySQL- ja Valkey-subnetit, NAT-reitti OCIR:lle sekä subnet ja NSG myöhempää julkista Load Balanceria varten.
-- Yhden MySQL `MySQL.2` -DB Systemin, 64 GB tallennustilaa, seitsemän päivän automaattiset varmuuskopiot ja yksityinen endpoint. MySQL on tässä demoasetuksessa standalone.
-- Yksityisen OCI Cache Valkey 8.1 -klusterin, primaryn ja yhden replikan, 2 GB per node sekä salasanalla suojatun oletuskäyttäjän.
-- Yksityisen OCI Container Registry -repositorion.
+- A VCN, private application, MySQL and Valkey subnets, a NAT route for OCIR access, and a subnet and NSG for a future public Load Balancer.
+- A standalone MySQL `MySQL.2` DB System with 64 GB of storage, seven days of automatic backups, and a private endpoint.
+- A private, password-protected OCI Cache Valkey 8.1 cluster with a primary node and one replica, each with 2 GB of memory.
+- A private OCI Container Registry repository.
 
-Ensimmäinen infra-apply luo myös OCIR-repositorion. Jos build käynnistyy ennen sitä, aja **Build PHP image** uudelleen applyn jälkeen. Ennen applyta varmista palveluiden OCI-hinta ja käytettävissä olevat kiintiöt kohdekompartmentissa. Paikallista plania varten aseta samat infra-arvot ympäristömuuttujiin kuin workflow määrittelee, ja aja:
+The first infrastructure apply creates the OCIR repository. If a build runs before the repository exists, rerun **Build PHP image** after the apply. Check OCI pricing and the target compartment's service limits before applying. To run a plan locally, set the same infrastructure environment variables as the workflow and run the following commands.
 
 ```sh
 bash scripts/infra.sh plan
 bash scripts/infra.sh output
 ```
 
-`output` näyttää subnetit, NSG:t ja endpointit kun infra on luotu. Älä julkaise outputia, Terraform-statea tai plan-tiedostoa.
+Run `output` once the infrastructure exists to get the subnet IDs, NSG IDs, and endpoints. Keep outputs, Terraform state, and plan files private.
 
-## Sovelluksen kytkeminen Container Instancesiin
+After testing, you can stop the MySQL DB System to pause compute charges while preserving the database. Storage charges continue while it is stopped. OCI Cache has no stop operation and continues to incur charges while the cluster exists. Deleting the cluster removes its session data. [Stopping a MySQL DB System](https://docs.oracle.com/en-us/iaas/mysql-database/doc/starting-stopping-or-restarting-db-system.html) · [Managing OCI Cache clusters](https://docs.oracle.com/en-us/iaas/Content/ocicache/managingclusters.htm)
 
-1. Aja [db/schema.sql](db/schema.sql) MySQL:ään VCN:stä tai hyväksytyn yksityisen yhteyden kautta. Sijoita tilapäinen hallinta-asiakas app-subnetiin ja liitä se app-NSG:hen tai salli sille vastaava rajattu MySQL-yhteys. Käytä admin-tunnusta skeeman luontiin ja erillistä sovellustunnusta ajonaikana. Luo esim. `'php_cicd'@'%'` vahvalla salasanalla ja myönnä sille `SELECT, UPDATE ON php_cicd.counters`. MySQL-subnetin security list sallii portin 3306 vain app-subnetistä.
-2. Luo instanssit yksityiseen app-subnetiin app-NSG:llä ja käytä OCIR-imagea muodossa `eu-frankfurt-1.ocir.io/<namespace>/php-cicd@sha256:<digest>`. Anna Container Instancelle lukuoikeus yksityiseen OCIR-repositorioon. Käytä ajonaikaisille salasanoille rajattua salaisuuksien toimitustapaa. Älä lisää niitä imageen tai versionhallintaan.
-3. Aseta `DB_HOST` Terraformin `mysql_host`-arvoon tai MySQL:n varmenteen mukaiseen yksityiseen nimeen. Aseta `DB_USER=php_cicd`, `DB_PASSWORD` ja `DB_CA_FILE`. Anna sovellukselle CA-ketju config-file-volumella. PHP tarkistaa MySQL:n varmenteen ja palvelinnimen. Jos käytät OCI Certificates -varmennetta, valitse varmenteeseen sama DNS-nimi, jota käytät `DB_HOST`:issa. Aseta lisäksi `CACHE_HOST` Terraformin `cache_host`-arvoon ja `CACHE_PASSWORD` samaksi kuin infrassa. TLS ja Secure-sessioneväste ovat oletuksena käytössä.
-4. Liitä instanssit HTTPS Load Balancerin backend setiin portissa 80. Käytä LB-subnetiä ja LB-NSG:tä, lisää LB-NSG:hen HTTPS ingress halutuille asiakkaille ja aseta HTTP health check polkuun `/ready`. Kun vaihdat imagea, lisää uusi backend, odota `OK`-tilaa ja poista vanha liikenteestä drain-vaiheen kautta. Tarkista selaimella tai samalla curl cookie jarilla, että sessiolaskuri jatkuu vanhojen backendien poistuttua.
+## Deploy the application to Container Instances
 
-Build-workflow tuottaa imagen. Container Instances ja Load Balancer sekä varsinainen rolling deploy tehdään erikseen yllä olevilla asetuksilla.
+1. Run [db/schema.sql](db/schema.sql) from inside the VCN or through an approved private connection. Put a temporary administration client in the app subnet with the app NSG, or grant it equivalent limited MySQL access. Use the administrator account to create the schema and a separate account at runtime. For example, create `'php_cicd'@'%'` with a strong password and grant it `SELECT, UPDATE ON php_cicd.counters`. The MySQL subnet's security list allows port 3306 only from the app subnet.
+2. Create instances in the private app subnet and attach the app NSG. Reference the OCIR image as `eu-frankfurt-1.ocir.io/<namespace>/php-cicd@sha256:<digest>`. Grant the Container Instances pull access to the private repository. Deliver runtime credentials through a restricted secret delivery mechanism and keep them out of the image and source repository.
+3. Set `DB_HOST` to the Terraform `mysql_host` output or to the private hostname on the MySQL certificate. Set `DB_USER=php_cicd`, `DB_PASSWORD`, and `DB_CA_FILE`. Mount the CA chain using a config-file volume. PHP verifies the MySQL certificate and server hostname. If you use an OCI Certificates certificate, include the DNS name used in `DB_HOST`. Set `CACHE_HOST` to the Terraform `cache_host` output and use the same `CACHE_PASSWORD` as the infrastructure. TLS and the Secure session cookie are enabled by default.
+4. Register the instances on port 80 in an HTTPS Load Balancer backend set. Use the LB subnet and LB NSG, allow HTTPS ingress from the intended clients, and configure an HTTP health check on `/ready`. During a rolling update, register the new backend, wait for `OK`, and drain the old backend before removing it. Reuse the same browser session or curl cookie jar to verify that the session counter continues after the old backends are gone.
+
+The build workflow produces the image. Provision the Container Instances and Load Balancer separately and use the steps above for a rolling deployment.
 
 ## Bitbucket
 
-Marketplace-action on kätevä yksittäisille OCI CLI -komennoille. Tässä Docker tekee buildin ja OCIR-julkaisun, Terraform tekee infrastruktuurin, ja Bash-skriptit sopivat kummankin CI:n ajettaviksi. Käytä Bitbucketissa Linux/AMD64-runneria, jolla on Docker, Compose v2 ja pääsy Compose-palveluiden paikallisiin portteihin, sekä Terraform 1.15.8:aa infra-ajossa. Tallenna vastaavat arvot secured deployment variables -asetuksiksi. Aja luotetun haaran samalla stepillä `bash scripts/build.sh test` ja sen jälkeen `IMAGE_TAG="$BITBUCKET_COMMIT" bash scripts/build.sh publish`. Infran käsin käynnistettävä pipeline käyttää `bash scripts/infra.sh plan` tai `bash scripts/infra.sh apply` samalla OCI-statella.
+The OCI CLI Marketplace action is useful for individual OCI CLI commands. This project uses Docker for building and publishing the image, Terraform for provisioning, and Bash scripts that run in either CI system. Use a Linux/AMD64 Bitbucket runner with Docker, Compose v2, and access to locally published Compose ports. Use Terraform 1.15.8 for the infrastructure step. Store the corresponding secrets as secured deployment variables.
 
-[OCIR Docker-kirjautuminen](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm) · [OCI Cache -yhteys](https://docs.oracle.com/en-us/iaas/Content/ocicache/connecttocluster.htm) · [Terraformin OCI-backend](https://developer.hashicorp.com/terraform/language/backend/oci) · [Bitbucketin muuttujat ja salaisuudet](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
+On the trusted branch, run `bash scripts/build.sh test` and then `IMAGE_TAG="$BITBUCKET_COMMIT" bash scripts/build.sh publish` in the same step. A manual infrastructure pipeline can run `bash scripts/infra.sh plan` or `bash scripts/infra.sh apply` with the same OCI state.
+
+[OCIR Docker login](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm) · [Connecting to OCI Cache](https://docs.oracle.com/en-us/iaas/Content/ocicache/connecttocluster.htm) · [Terraform OCI backend](https://developer.hashicorp.com/terraform/language/backend/oci) · [Bitbucket variables and secrets](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
