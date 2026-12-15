@@ -119,8 +119,13 @@ class Deployment:
 
     def db_settings(self, user, password):
         pem = os.environ.get("DB_CA_PEM")
+        db_system = self.db.get_db_system(self.runtime["mysql_id"]).data
+        if not db_system.endpoints or not db_system.endpoints[0].ip_address:
+            raise RuntimeError("The MySQL DB system has no private endpoint")
+        endpoint = db_system.endpoints[0]
         env = {
-            "DB_HOST": self.runtime["mysql_host"],
+            "DB_HOST": self.runtime["mysql_host"] if pem else endpoint.ip_address,
+            "DB_PORT": str(endpoint.port or 3306),
             "DB_USER": user,
             "DB_PASSWORD": password,
             "DB_TLS_MODE": "verify" if pem else "required",
@@ -213,8 +218,14 @@ class Deployment:
                 raise RuntimeError("Utility instance failed")
             if not instance.containers:
                 return None
+            container_id = instance.containers[0].container_id
+            if instance.lifecycle_state == "INACTIVE":
+                container = self.ci.get_container(container_id).data
+                if container.exit_code == 0 and marker in {"SCHEMA_READY", "PROBE_PASSED"}:
+                    return marker
+                raise RuntimeError(f"Cloud utility exited before reporting {marker} (exit {container.exit_code})")
             try:
-                logs = self.ci.retrieve_logs(instance.containers[0].container_id).data.content.decode()
+                logs = self.ci.retrieve_logs(container_id).data.content.decode()
             except oci.exceptions.ServiceError as exc:
                 if exc.status in {404, 409}:
                     return None
