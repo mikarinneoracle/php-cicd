@@ -63,6 +63,8 @@ jobs:
           DB_APP_PASSWORD: ${{ secrets.DB_APP_PASSWORD }}
           DB_CA_PEM: ${{ secrets.DB_CA_PEM }}
           CACHE_PASSWORD: ${{ secrets.CACHE_PASSWORD }}
+          OCIR_PULL_USERNAME: ${{ secrets.OCIR_PULL_USERNAME }}
+          OCIR_PULL_TOKEN: ${{ secrets.OCIR_PULL_TOKEN }}
         run: |
           python="$RUNNER_TEMP/php-cicd-oci/bin/python"
           case "$OPERATION" in

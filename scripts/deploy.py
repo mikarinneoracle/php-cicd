@@ -129,6 +129,19 @@ class Deployment:
             env["DB_CA_FILE"] = "/etc/php-cicd/tls/mysql.pem"
         return env
 
+    def image_pull_secrets(self):
+        username = os.environ.get("OCIR_PULL_USERNAME")
+        token = os.environ.get("OCIR_PULL_TOKEN")
+        if not username and not token:
+            return []
+        if not username or not token:
+            raise RuntimeError("Both OCIR pull credentials are required")
+        return [oci.container_instances.models.CreateBasicImagePullSecretDetails(
+            registry_endpoint=self.registry,
+            username=base64.b64encode(username.encode()).decode(),
+            password=base64.b64encode(token.encode()).decode(),
+        )]
+
     def create_instance(self, name, role, digest, env, program=None, extra_tags=None):
         m = oci.container_instances.models
         pem = os.environ.get("DB_CA_PEM") if "DB_CA_FILE" in env else None
@@ -164,6 +177,7 @@ class Deployment:
                     environment_variables=env, volume_mounts=mounts, **program_config,
                 )],
                 volumes=volumes,
+                image_pull_secrets=self.image_pull_secrets(),
                 vnics=[m.CreateContainerVnicDetails(
                     subnet_id=self.runtime["app_subnet_id"], nsg_ids=[self.runtime["app_nsg_id"]],
                     is_public_ip_assigned=False,

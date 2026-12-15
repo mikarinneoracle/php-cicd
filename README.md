@@ -66,7 +66,7 @@ After testing, you can stop the MySQL DB System to pause compute charges while p
 
 ## Deploy and test on OCI
 
-The Terraform stack supplies the private network, MySQL, Valkey, and the private OCIR repository. It also grants Container Instances read access to that repository. Run the infrastructure workflow before the first deployment.
+The Terraform stack supplies the private network, MySQL, Valkey, and the private OCIR repository. Run the infrastructure workflow before the first deployment. Container Instances can pull images through an OCI resource-principal policy or through the optional `OCIR_PULL_USERNAME` and `OCIR_PULL_TOKEN` deployment secrets. The workflow supplies those credentials to OCI image-pull settings, outside the PHP container environment.
 
 In the GitHub `oci-infra` environment, set `DB_APP_PASSWORD` to a generated password for the least-privilege application user. Keep it stable during rolling updates. The deploy workflow reads the MySQL administrator password and Valkey password from the existing secrets, and the endpoint addresses from the private Terraform state. Only the ephemeral schema initializer receives the administrator credential.
 
