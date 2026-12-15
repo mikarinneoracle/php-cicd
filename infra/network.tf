@@ -47,20 +47,41 @@ resource "oci_core_security_list" "empty" {
   display_name   = "php-cicd-use-nsgs"
 }
 
-resource "oci_core_subnet" "private" {
-  for_each = {
-    app  = "10.82.1.0/24"
-    data = "10.82.2.0/24"
-  }
+moved {
+  from = oci_core_subnet.private["app"]
+  to   = oci_core_subnet.app
+}
 
+moved {
+  from = oci_core_subnet.private["data"]
+  to   = oci_core_subnet.cache
+}
+
+resource "oci_core_subnet" "app" {
   compartment_id             = var.compartment_id
   vcn_id                     = oci_core_vcn.app.id
-  display_name               = "php-cicd-${each.key}"
-  dns_label                  = each.key
-  cidr_block                 = each.value
+  display_name               = "php-cicd-app"
+  dns_label                  = "app"
+  cidr_block                 = "10.82.1.0/24"
   prohibit_public_ip_on_vnic = true
   security_list_ids          = [oci_core_security_list.empty.id]
-  route_table_id             = each.key == "app" ? oci_core_route_table.app.id : oci_core_vcn.app.default_route_table_id
+  route_table_id             = oci_core_route_table.app.id
+}
+
+resource "oci_core_subnet" "cache" {
+  compartment_id             = var.compartment_id
+  vcn_id                     = oci_core_vcn.app.id
+  display_name               = "php-cicd-data"
+  dns_label                  = "data"
+  cidr_block                 = "10.82.2.0/24"
+  prohibit_public_ip_on_vnic = true
+  security_list_ids          = [oci_core_security_list.empty.id]
+  route_table_id             = oci_core_vcn.app.default_route_table_id
+
+  lifecycle {
+    # OCI Cache attaches its own security list to this subnet.
+    ignore_changes = [security_list_ids]
+  }
 }
 
 resource "oci_core_subnet" "lb" {
@@ -143,7 +164,7 @@ resource "oci_core_security_list" "mysql" {
 
   ingress_security_rules {
     protocol = "6"
-    source   = oci_core_subnet.private["app"].cidr_block
+    source   = oci_core_subnet.app.cidr_block
 
     tcp_options {
       min = 3306

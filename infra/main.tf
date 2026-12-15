@@ -87,7 +87,7 @@ resource "oci_mysql_mysql_db_system" "app" {
 resource "oci_redis_redis_cluster" "sessions" {
   compartment_id     = var.compartment_id
   display_name       = "php-cicd-sessions"
-  subnet_id          = oci_core_subnet.private["data"].id
+  subnet_id          = oci_core_subnet.cache.id
   nsg_ids            = [oci_core_network_security_group.role["cache"].id]
   cluster_mode       = "NONSHARDED"
   node_count         = 2
@@ -122,7 +122,7 @@ resource "oci_artifacts_container_repository" "app" {
 output "runtime" {
   value = {
     vcn_id         = oci_core_vcn.app.id
-    app_subnet_id  = oci_core_subnet.private["app"].id
+    app_subnet_id  = oci_core_subnet.app.id
     app_nsg_id     = oci_core_network_security_group.role["app"].id
     lb_subnet_id   = oci_core_subnet.lb.id
     lb_nsg_id      = oci_core_network_security_group.role["lb"].id
