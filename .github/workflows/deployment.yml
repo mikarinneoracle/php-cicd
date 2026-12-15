@@ -42,7 +42,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - run: python3 -m pip install 'oci==2.187.0'
+      - name: Install OCI SDK
+        run: |
+          python3 -m venv "$RUNNER_TEMP/php-cicd-oci"
+          "$RUNNER_TEMP/php-cicd-oci/bin/python" -m pip install 'oci==2.187.0'
       - name: Run OCI deployment
         env:
           OPERATION: ${{ inputs.operation || 'deploy' }}
@@ -61,13 +64,14 @@ jobs:
           DB_CA_PEM: ${{ secrets.DB_CA_PEM }}
           CACHE_PASSWORD: ${{ secrets.CACHE_PASSWORD }}
         run: |
+          python="$RUNNER_TEMP/php-cicd-oci/bin/python"
           case "$OPERATION" in
-            deploy) python3 scripts/deploy.py deploy --image "$IMAGE_DIGEST" ;;
-            test) python3 scripts/deploy.py test --scope "test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            deploy) "$python" scripts/deploy.py deploy --image "$IMAGE_DIGEST" ;;
+            test) "$python" scripts/deploy.py test --scope "test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
               --image "$IMAGE_DIGEST" --baseline "$BASELINE_DIGEST" ;;
             cleanup)
               args=()
               if [[ "$STOP_MYSQL" == true ]]; then args+=(--stop-mysql); fi
-              python3 scripts/deploy.py cleanup "${args[@]}"
+              "$python" scripts/deploy.py cleanup "${args[@]}"
               ;;
           esac

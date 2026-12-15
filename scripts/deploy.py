@@ -415,7 +415,7 @@ def main():
             deployment.bootstrap(args.image)
         balance = deployment.ensure_lb()
         deployment.roll(balance, args.image, args.image.removeprefix("sha256:")[:16])
-        print(f"Private application URL: http://{balance.ip_addresses[0].ip_address}/", flush=True)
+        print("Private application listener is ready", flush=True)
     else:
         deployment.cleanup()
         if args.stop_mysql:

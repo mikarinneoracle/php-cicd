@@ -64,14 +64,28 @@ Run `output` once the infrastructure exists to get the subnet IDs, NSG IDs, and 
 
 After testing, you can stop the MySQL DB System to pause compute charges while preserving the database. Storage charges continue while it is stopped. OCI Cache has no stop operation and continues to incur charges while the cluster exists. Deleting the cluster removes its session data. [Stopping a MySQL DB System](https://docs.oracle.com/en-us/iaas/mysql-database/doc/starting-stopping-or-restarting-db-system.html) · [Managing OCI Cache clusters](https://docs.oracle.com/en-us/iaas/Content/ocicache/managingclusters.htm)
 
-## Deploy the application to Container Instances
+## Deploy and test on OCI
 
-1. Run [db/schema.sql](db/schema.sql) from inside the VCN or through an approved private connection. Put a temporary administration client in the app subnet with the app NSG, or grant it equivalent limited MySQL access. Use the administrator account to create the schema and a separate account at runtime. For example, create `'php_cicd'@'%'` with a strong password and grant it `SELECT, UPDATE ON php_cicd.counters`. The MySQL subnet's security list allows port 3306 only from the app subnet.
-2. Create instances in the private app subnet and attach the app NSG. Reference the OCIR image as `eu-frankfurt-1.ocir.io/<namespace>/php-cicd@sha256:<digest>`. Grant the Container Instances pull access to the private repository. Deliver runtime credentials through a restricted secret delivery mechanism and keep them out of the image and source repository.
-3. Set `DB_HOST` to the Terraform `mysql_host` output or to the private hostname on the MySQL certificate. Set `DB_USER=php_cicd`, `DB_PASSWORD`, and `DB_CA_FILE`. Mount the CA chain using a config-file volume. PHP verifies the MySQL certificate and server hostname. If you use an OCI Certificates certificate, include the DNS name used in `DB_HOST`. Set `CACHE_HOST` to the Terraform `cache_host` output and use the same `CACHE_PASSWORD` as the infrastructure. TLS and the Secure session cookie are enabled by default.
-4. Register the instances on port 80 in an HTTPS Load Balancer backend set. Use the LB subnet and LB NSG, allow HTTPS ingress from the intended clients, and configure an HTTP health check on `/ready`. During a rolling update, register the new backend, wait for `OK`, and drain the old backend before removing it. Reuse the same browser session or curl cookie jar to verify that the session counter continues after the old backends are gone.
+The Terraform stack supplies the private network, MySQL, Valkey, and the private OCIR repository. It also grants Container Instances read access to that repository. Run the infrastructure workflow before the first deployment.
 
-The build workflow produces the image. Provision the Container Instances and Load Balancer separately and use the steps above for a rolling deployment.
+In the GitHub `oci-infra` environment, set `DB_APP_PASSWORD` to a generated password for the least-privilege application user. Keep it stable during rolling updates. The deploy workflow reads the MySQL administrator password and Valkey password from the existing secrets, and the endpoint addresses from the private Terraform state. Only the ephemeral schema initializer receives the administrator credential.
+
+| Workflow operation | What it does |
+| --- | --- |
+| `deploy` | Starts MySQL if necessary, initializes the schema on the first deployment, and places two Container Instances in different fault domains behind a private HTTP Load Balancer. Requires an OCIR `sha256:…` digest. |
+| `test` | Takes baseline and target image digests, sets up an isolated private load balancer, and sends requests with one session cookie through both generations. Cleans up the test instances and stops MySQL if the test started it. |
+| `cleanup` | Removes the live demo instances and load balancer. Stops MySQL when `stop_mysql` is selected. Valkey is shared with the environment and continues running. |
+
+During a rollout, the workflow registers a replacement, waits for its `/ready` check, drains the previous backend, and verifies the replacement again before removing the old instance. It finishes one slot before starting the next. To roll back, dispatch `deploy` with the previous image digest.
+
+### Live browser test
+
+1. Publish a baseline image, then run **OCI rolling deployment** with `deploy` and the baseline image digest.
+2. Open the private LB through an approved connection, such as OCI Bastion port forwarding to port 80. For a local forward, open the assigned `http://localhost:<port>/` URL and refresh it to see the JSON session and database counters grow.
+3. Set the repository variable `OCI_AUTO_DEPLOY_ENABLED` to `true` for the live test. A push to `main` then builds, publishes, and deploys the new digest in order.
+4. Keep refreshing the same browser session while the release and instance names change. `session_visits` should keep increasing. Run `cleanup` at the end of the live test and disable the automatic deployment variable if the demo should stay stopped.
+
+The demo listener uses private HTTP and expects access through a trusted network or the tunnel. PHP still uses TLS to contact MySQL and Valkey. With the OCI-managed MySQL self-signed certificate, the workflow requires a negotiated TLS connection on the private network. To verify the MySQL host and CA as well, configure the database certificate and set `DB_CA_PEM` in the deployment environment. Public browser access needs a separate HTTPS listener, hostname, certificate, and ingress rules. [OCI Bastion port forwarding](https://docs.oracle.com/en-us/iaas/Content/Bastion/Tasks/create-session-port-forwarding.htm) · [OCI MySQL security certificates](https://docs.oracle.com/en-us/iaas/mysql-database/doc/updating-security-certificate.html)
 
 ## Bitbucket
 
