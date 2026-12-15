@@ -74,7 +74,7 @@ resource "oci_core_subnet" "lb" {
 }
 
 resource "oci_core_network_security_group" "role" {
-  for_each = toset(["app", "mysql", "cache", "lb"])
+  for_each = toset(["app", "cache", "lb"])
 
   compartment_id = var.compartment_id
   vcn_id         = oci_core_vcn.app.id
@@ -84,7 +84,6 @@ resource "oci_core_network_security_group" "role" {
 locals {
   connections = {
     lb_to_app    = { from = "lb", to = "app", port = 80 }
-    app_to_mysql = { from = "app", to = "mysql", port = 3306 }
     app_to_cache = { from = "app", to = "cache", port = 6379 }
   }
 }
@@ -133,6 +132,46 @@ resource "oci_core_network_security_group_security_rule" "app_https" {
     destination_port_range {
       min = 443
       max = 443
+    }
+  }
+}
+
+resource "oci_core_security_list" "mysql" {
+  compartment_id = var.compartment_id
+  vcn_id         = oci_core_vcn.app.id
+  display_name   = "php-cicd-mysql"
+
+  ingress_security_rules {
+    protocol = "6"
+    source   = oci_core_subnet.private["app"].cidr_block
+
+    tcp_options {
+      min = 3306
+      max = 3306
+    }
+  }
+}
+
+resource "oci_core_subnet" "mysql" {
+  compartment_id             = var.compartment_id
+  vcn_id                     = oci_core_vcn.app.id
+  display_name               = "php-cicd-mysql"
+  dns_label                  = "mysqldata"
+  cidr_block                 = "10.82.4.0/24"
+  prohibit_public_ip_on_vnic = true
+  security_list_ids          = [oci_core_security_list.mysql.id]
+}
+
+resource "oci_core_network_security_group_security_rule" "mysql_egress" {
+  network_security_group_id = oci_core_network_security_group.role["app"].id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination               = oci_core_subnet.mysql.cidr_block
+
+  tcp_options {
+    destination_port_range {
+      min = 3306
+      max = 3306
     }
   }
 }

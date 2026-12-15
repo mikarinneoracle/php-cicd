@@ -50,7 +50,7 @@ Luo tai valitse yksityinen Object Storage -bucket Frankfurtista statea varten en
 
 Terraform määrittelee seuraavat resurssit.
 
-- VCN, yksityiset sovellus- ja datasubnetit, NAT-reitti OCIR:lle sekä subnet ja NSG myöhempää julkista Load Balanceria varten.
+- VCN, yksityiset sovellus-, MySQL- ja Valkey-subnetit, NAT-reitti OCIR:lle sekä subnet ja NSG myöhempää julkista Load Balanceria varten.
 - Yhden MySQL `MySQL.2` -DB Systemin, 64 GB tallennustilaa, seitsemän päivän automaattiset varmuuskopiot ja yksityinen endpoint. MySQL on tässä demoasetuksessa standalone.
 - Yksityisen OCI Cache Valkey 8.1 -klusterin, primaryn ja yhden replikan, 2 GB per node sekä salasanalla suojatun oletuskäyttäjän.
 - Yksityisen OCI Container Registry -repositorion.
@@ -66,7 +66,7 @@ bash scripts/infra.sh output
 
 ## Sovelluksen kytkeminen Container Instancesiin
 
-1. Aja [db/schema.sql](db/schema.sql) MySQL:ään VCN:stä tai hyväksytyn yksityisen yhteyden kautta. Liitä tilapäinen hallinta-asiakas app-NSG:hen tai salli sille vastaava rajattu MySQL-yhteys. Käytä admin-tunnusta skeeman luontiin ja erillistä sovellustunnusta ajonaikana. Luo esim. `'php_cicd'@'%'` vahvalla salasanalla ja myönnä sille `SELECT, UPDATE ON php_cicd.counters`. MySQL:n NSG sallii portin 3306 vain app-NSG:stä.
+1. Aja [db/schema.sql](db/schema.sql) MySQL:ään VCN:stä tai hyväksytyn yksityisen yhteyden kautta. Sijoita tilapäinen hallinta-asiakas app-subnetiin ja liitä se app-NSG:hen tai salli sille vastaava rajattu MySQL-yhteys. Käytä admin-tunnusta skeeman luontiin ja erillistä sovellustunnusta ajonaikana. Luo esim. `'php_cicd'@'%'` vahvalla salasanalla ja myönnä sille `SELECT, UPDATE ON php_cicd.counters`. MySQL-subnetin security list sallii portin 3306 vain app-subnetistä.
 2. Luo instanssit yksityiseen app-subnetiin app-NSG:llä ja käytä OCIR-imagea muodossa `eu-frankfurt-1.ocir.io/<namespace>/php-cicd@sha256:<digest>`. Anna Container Instancelle lukuoikeus yksityiseen OCIR-repositorioon. Käytä ajonaikaisille salasanoille rajattua salaisuuksien toimitustapaa. Älä lisää niitä imageen tai versionhallintaan.
 3. Aseta `DB_HOST` Terraformin `mysql_host`-arvoon tai MySQL:n varmenteen mukaiseen yksityiseen nimeen. Aseta `DB_USER=php_cicd`, `DB_PASSWORD` ja `DB_CA_FILE`. Anna sovellukselle CA-ketju config-file-volumella. PHP tarkistaa MySQL:n varmenteen ja palvelinnimen. Jos käytät OCI Certificates -varmennetta, valitse varmenteeseen sama DNS-nimi, jota käytät `DB_HOST`:issa. Aseta lisäksi `CACHE_HOST` Terraformin `cache_host`-arvoon ja `CACHE_PASSWORD` samaksi kuin infrassa. TLS ja Secure-sessioneväste ovat oletuksena käytössä.
 4. Liitä instanssit HTTPS Load Balancerin backend setiin portissa 80. Käytä LB-subnetiä ja LB-NSG:tä, lisää LB-NSG:hen HTTPS ingress halutuille asiakkaille ja aseta HTTP health check polkuun `/ready`. Kun vaihdat imagea, lisää uusi backend, odota `OK`-tilaa ja poista vanha liikenteestä drain-vaiheen kautta. Tarkista selaimella tai samalla curl cookie jarilla, että sessiolaskuri jatkuu vanhojen backendien poistuttua.

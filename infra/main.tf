@@ -64,8 +64,7 @@ resource "oci_mysql_mysql_db_system" "app" {
   display_name            = "php-cicd-mysql"
   shape_name              = "MySQL.2"
   data_storage_size_in_gb = 64
-  subnet_id               = oci_core_subnet.private["data"].id
-  nsg_ids                 = [oci_core_network_security_group.role["mysql"].id]
+  subnet_id               = oci_core_subnet.mysql.id
   hostname_label          = "mysql"
   admin_username          = "phpadmin"
   admin_password          = var.mysql_admin_password
@@ -127,7 +126,7 @@ output "runtime" {
     app_nsg_id     = oci_core_network_security_group.role["app"].id
     lb_subnet_id   = oci_core_subnet.lb.id
     lb_nsg_id      = oci_core_network_security_group.role["lb"].id
-    mysql_host     = "mysql.${oci_core_subnet.private["data"].dns_label}.${oci_core_vcn.app.dns_label}.oraclevcn.com"
+    mysql_host     = "mysql.${oci_core_subnet.mysql.dns_label}.${oci_core_vcn.app.dns_label}.oraclevcn.com"
     cache_host     = oci_redis_redis_cluster.sessions.primary_fqdn
     ocir_namespace = oci_artifacts_container_repository.app.namespace
     ocir_repo      = oci_artifacts_container_repository.app.display_name
