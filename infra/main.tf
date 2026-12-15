@@ -92,7 +92,7 @@ resource "oci_redis_redis_cluster" "sessions" {
   cluster_mode       = "NONSHARDED"
   node_count         = 2
   node_memory_in_gbs = 2
-  software_version   = "VALKEY 8.1"
+  software_version   = "VALKEY_8_1"
 }
 
 resource "oci_redis_oci_cache_user" "sessions" {
