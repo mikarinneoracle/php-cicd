@@ -5,20 +5,20 @@ case "${1:-}" in
   build)
     artifact=${APP_IMAGE:-php-cicd:ci}
     revision=$(git rev-parse HEAD)
-    docker build --provenance=false --label "org.opencontainers.image.revision=$revision" --tag "$artifact" .
-    docker run --rm "$artifact" php -l /var/www/html/index.php
-    for script in database bootstrap probe; do
-      docker run --rm "$artifact" php -l "/opt/php-cicd/$script.php"
+    docker build --target "${APP_BUILD_TARGET:-classic}" --provenance=false --label "org.opencontainers.image.revision=$revision" --tag "$artifact" .
+    docker run --rm --entrypoint php "$artifact" -l /var/www/html/index.php
+    for script in database bootstrap probe sidecar-config app-log; do
+      docker run --rm --entrypoint php "$artifact" -l "/opt/php-cicd/$script.php"
     done
     ;;
   publish)
     : "${OCI_REGION:?Set OCI_REGION}"
     : "${OCIR_USERNAME:?Set OCIR_USERNAME}"
     : "${OCIR_AUTH_TOKEN:?Set OCIR_AUTH_TOKEN}"
-    : "${IMAGE_TAG:?Set IMAGE_TAG to the full commit SHA}"
+    : "${IMAGE_TAG:?Set IMAGE_TAG to the full commit SHA or ci-compose-<SHA>}"
 
-    if [[ ! "$OCI_REGION" =~ ^[a-z]{2}-[a-z0-9-]+-[0-9]+$ || ! "$IMAGE_TAG" =~ ^[a-f0-9]{40}$ || "$OCIR_USERNAME" != */* ]]; then
-      echo "Expected an OCI region identifier, a Git commit SHA and an OCIR login with namespace." >&2
+    if [[ ! "$OCI_REGION" =~ ^[a-z]{2}-[a-z0-9-]+-[0-9]+$ || ! "$IMAGE_TAG" =~ ^(ci-compose-)?[a-f0-9]{40}$ || "$OCIR_USERNAME" != */* ]]; then
+      echo "Expected an OCI region identifier, an optionally prefixed Git commit SHA and an OCIR login with namespace." >&2
       exit 1
     fi
 

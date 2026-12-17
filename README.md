@@ -94,3 +94,49 @@ The OCI CLI Marketplace action is useful for individual OCI CLI commands. This p
 On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$BITBUCKET_COMMIT" bash scripts/build.sh publish` in the same step. A manual infrastructure pipeline can run `bash scripts/infra.sh plan` or `bash scripts/infra.sh apply` with the same OCI state.
 
 [OCIR Docker login](https://docs.oracle.com/en-us/iaas/Content/Registry/Tasks/registrypushingimagesusingthedockercli.htm) · [Connecting to OCI Cache](https://docs.oracle.com/en-us/iaas/Content/ocicache/connecttocluster.htm) · [Terraform OCI backend](https://developer.hashicorp.com/terraform/language/backend/oci) · [Bitbucket variables and secrets](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
+
+## Part 2 — CI Compose, VaultReader and LogWriter
+
+Run **CI Compose sidecar deployment → publish** on `main` to build the sidecar image and publish `ci-compose-<commit-sha>` to the same OCIR repository. The workflow summary shows the digest. Use that tag or digest when creating the CI Compose group. The first demo keeps its existing image and workflows.
+
+### Configure the CI Compose group
+
+Create a dedicated CI Compose configuration and group with at least two app instances, an HTTP backend on port 80, and an LB health check that expects HTTP 200 from `/ready`. Use a private application subnet. Use the image's default startup command and container security settings. The entrypoint copies the VaultReader file to a location readable by the Apache workers with restricted permissions, then starts Apache.
+
+Store both connection URIs in one OCI Vault secret as JSON. VaultReader takes one Secret OCID and writes a single file.
+
+```json
+{
+  "mysql": "mysql://php_cicd:<encoded-password>@<mysql-host>:3306/php_cicd",
+  "cache": "rediss://:<encoded-password>@<cache-host>:6379"
+}
+```
+
+Percent-encode special characters in usernames and passwords. The MySQL database and restricted user must already exist. Initialize the table from `db/schema.sql` once if it is missing. Valkey uses TLS, the default Cache user, database 0 and the `php-cicd:session:` key prefix. Set `DB_TLS_MODE=verify` and provide `DB_CA_FILE` for certificate identity checks. For an isolated demo with the service-managed self-signed MySQL certificate, `DB_TLS_MODE=required` requires a negotiated TLS connection.
+
+| Container | Volume mounts | Environment |
+| --- | --- | --- |
+| App, port 80 | `secret` at `/secrets` read-only and `logs` at `/var/log/php-cicd` | `DB_TLS_MODE` and, when needed, `DB_CA_FILE` |
+| VaultReader | `secret` at `/secrets` | `secret_ocid`, `secrets_file=/secrets/connection.txt` |
+| LogWriter | `logs` at `/var/log` | `log_ocid`, `log_file=/var/log/app.log`, `log_header=php-cicd` |
+
+Both volumes are `EMPTYDIR`. The app and LogWriter see the same `app.log` through their respective mounts. Log entries contain request status and release metadata. Keep the Vault secret, log and sidecars in the same OCI region, with the Container Instance resource principal granted access to the selected secret and log. The current VaultReader reads the CURRENT secret at startup, so roll the group to pick up a new secret version. Keep both credential versions valid during a credential rollover.
+
+### Export and roll
+
+1. Export the managed group from CI Compose as a ZIP-upload stack in OCI Resource Manager. This stack is the read-only template for the Actions workflow. CI Compose remains the sole owner of the source group's rolling updates. The export can create an independent copy if applied, so keep it as a template for this demo.
+2. Run `preview` from the private deployment repository. The workflow downloads the export, verifies the compartment, group, sidecar settings and two healthy backends, and compares the template to a fresh CI Compose export. Re-export if the topology, environment settings or sidecars change.
+3. Run `roll` with the published digest. CI Compose replaces group members using its own rolling-update operation. The workflow follows the job and verifies the unchanged load balancer, health and image digest on each replacement. Keep at least two healthy instances before rolling, and expect serving capacity to dip while a group member is being replaced.
+
+The managed export cannot copy OCI-masked image-pull passwords. Use Container Instance resource-principal pull permissions compatible with your registry, or an approved registry location that the group's instances can pull from without masked credentials. The OCIR repository used by the demo is private.
+
+For `preview` and `roll`, run this workflow from a private deployment repository with a trusted self-hosted runner labelled `ci-compose` on the same host as CI Compose. Keep the CI Compose API on loopback. The public example repository supports the image publication job.
+
+Configure its GitHub environment `ci-compose` with:
+
+- Secrets `OCI_CLI_CONFIG`, `OCI_API_PRIVATE_KEY`, `OCI_COMPARTMENT_OCID`, and `OCI_RM_STACK_ID`.
+- Variables `OCI_REGION`, optional `OCI_CONFIG_PROFILE`, `OCI_APP_IMAGE_REPOSITORY` with no tag or digest, `CI_COMPOSE_CONFIG_ID`, `CI_COMPOSE_GROUP_ID`, `CI_COMPOSE_APP_NAME`, and optional `CI_COMPOSE_URL` (defaults to `http://127.0.0.1:3000`).
+
+The Actions signing key needs read access to the selected Resource Manager stack and its configuration, and permission to list jobs on the stack. The workflow rejects stacks with a record of an Apply job. CI Compose uses its own selected configuration for the rollout. Application passwords remain in Vault.
+
+[Resource Manager stack configuration](https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/get-stack-tf-config.htm) · [GitHub runner security](https://docs.github.com/en/actions/reference/security/secure-use)

@@ -7,3 +7,6 @@
 !app/probe.php
 !db/
 !db/schema.sql
+!app/sidecar-config.php
+!app/app-log.php
+!app/sidecar-entrypoint.sh

@@ -1,0 +1,84 @@
+name: CI Compose sidecar deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Publish the sidecar image, preview an exported stack, or roll the group
+        type: choice
+        options: [publish, preview, roll]
+        default: publish
+      digest:
+        description: Published sidecar image digest for preview or roll
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-cicd-ci-compose
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'publish'
+    runs-on: ubuntu-latest
+    environment: ocir
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: bash scripts/build.sh build
+        env:
+          APP_BUILD_TARGET: sidecars
+      - id: publish
+        run: bash scripts/build.sh publish
+        env:
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
+          OCIR_REPOSITORY: ${{ vars.OCIR_REPOSITORY }}
+          IMAGE_TAG: ci-compose-${{ github.sha }}
+      - name: Record published digest
+        run: printf 'Sidecar image digest `%s`\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+
+  runner-policy:
+    if: github.ref == 'refs/heads/main' && inputs.operation != 'publish' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Run the CI Compose preview or rollout from the private deployment repository."
+          exit 1
+
+  deployment:
+    if: github.ref == 'refs/heads/main' && inputs.operation != 'publish' && github.event.repository.private
+    runs-on: [self-hosted, ci-compose]
+    environment: ci-compose
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install OCI SDK
+        run: |
+          python3 -m venv "$RUNNER_TEMP/php-cicd-oci"
+          "$RUNNER_TEMP/php-cicd-oci/bin/python" -m pip install 'oci==2.187.0'
+      - run: |
+          "$RUNNER_TEMP/php-cicd-oci/bin/python" scripts/ci-compose-roll.py "$OPERATION" --digest "$IMAGE_DIGEST"
+        env:
+          OPERATION: ${{ inputs.operation }}
+          IMAGE_DIGEST: ${{ inputs.digest }}
+          OCI_CLI_CONFIG: ${{ secrets.OCI_CLI_CONFIG }}
+          OCI_API_PRIVATE_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+          OCI_CONFIG_PROFILE: ${{ vars.OCI_CONFIG_PROFILE }}
+          OCI_REGION: ${{ vars.OCI_REGION }}
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+          OCI_RM_STACK_ID: ${{ secrets.OCI_RM_STACK_ID }}
+          OCI_APP_IMAGE_REPOSITORY: ${{ vars.OCI_APP_IMAGE_REPOSITORY }}
+          CI_COMPOSE_URL: ${{ vars.CI_COMPOSE_URL }}
+          CI_COMPOSE_APP_NAME: ${{ vars.CI_COMPOSE_APP_NAME }}
+          CI_COMPOSE_CONFIG_ID: ${{ vars.CI_COMPOSE_CONFIG_ID }}
+          CI_COMPOSE_GROUP_ID: ${{ vars.CI_COMPOSE_GROUP_ID }}

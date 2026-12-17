@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require '/opt/php-cicd/database.php';
+require '/opt/php-cicd/app-log.php';
 
 function cacheEndpoint(): string
 {
@@ -71,7 +72,11 @@ set_error_handler(static function (int $severity): never {
     throw new RuntimeException('PHP driver warning', $severity);
 });
 
-$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '';
+$logFile = getenv('PHP_CICD_APP_LOG');
+if ($logFile) {
+    register_shutdown_function('logRequest', $logFile, $path);
+}
 
 try {
     switch ($path) {
