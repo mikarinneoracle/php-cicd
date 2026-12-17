@@ -12,7 +12,11 @@ bash scripts/build.sh build
 
 The [`test` branch](https://github.com/mikarinneoracle/php-cicd/tree/test) contains the Docker Compose integration test. It starts two PHP containers, MySQL and Valkey, then uses the same session cookie before and after stopping one PHP container. The main branch builds and publishes the OCI deployment image.
 
-## GitHub Actions
+## Part 1 — OCI rolling deployment with GitHub Actions
+
+Terraform provisions the shared OCI infrastructure. A GitHub Actions workflow deploys two Container Instances behind an OCI Load Balancer, and the repository's deployment script manages readiness checks and rolling replacement. PHP sessions live in shared Valkey storage so they can continue as traffic moves between backends.
+
+### GitHub Actions
 
 - **Build PHP image** builds and checks PHP syntax for pull requests without OCI credentials. Run it manually on `main` to publish the Part 1 Linux/AMD64 image to a private OCIR repository. The tag is the Git commit SHA, and the job summary shows the image digest.
 - **OCI infrastructure** runs on demand from `main`. Choose `plan` to preview changes or `apply` to compute and apply a fresh plan. Public Actions logs show change counts and a generic message on failure. Run the same plan locally against the shared state to view resource-level details privately.
@@ -42,7 +46,7 @@ gh secret set OCI_API_PRIVATE_KEY --env oci-infra < ~/.oci/php-cicd-api-key.pem
 
 The infrastructure script reads the user OCID, tenancy OCID, and fingerprint from the selected profile. It writes the signing key to a temporary directory. In CI, it reads the region and signing key from their dedicated secrets. A local run can read `~/.oci/config` directly. Use an API key profile with an unencrypted PEM.
 
-## OCI environment
+### OCI environment
 
 Create or select a private Object Storage bucket in Frankfurt before running the first plan. Enable object versioning and limit access to the infrastructure identity. Terraform state can contain the MySQL administrator password. Terraform locks the state in the bucket. Keep the same bucket and object key if you move to Bitbucket.
 
@@ -64,7 +68,7 @@ Run `output` once the infrastructure exists to get the subnet IDs, NSG IDs, and 
 
 After testing, you can stop the MySQL DB System to pause compute charges while preserving the database. Storage charges continue while it is stopped. OCI Cache has no stop operation and continues to incur charges while the cluster exists. Deleting the cluster removes its session data. [Stopping a MySQL DB System](https://docs.oracle.com/en-us/iaas/mysql-database/doc/starting-stopping-or-restarting-db-system.html) · [Managing OCI Cache clusters](https://docs.oracle.com/en-us/iaas/Content/ocicache/managingclusters.htm)
 
-## Deploy and test on OCI
+### Deploy and test on OCI
 
 The Terraform stack supplies the private network, MySQL, Valkey, and the private OCIR repository. Run the infrastructure workflow before the first deployment. Container Instances can pull images through an OCI resource-principal policy or through the optional `OCIR_PULL_USERNAME` and `OCIR_PULL_TOKEN` deployment secrets. The workflow supplies those credentials to OCI image-pull settings, outside the PHP container environment.
 
@@ -78,7 +82,7 @@ In the GitHub `oci-infra` environment, set `DB_APP_PASSWORD` to a generated pass
 
 During a rollout, the workflow registers a replacement, waits for its `/ready` check, drains the previous backend, and verifies the replacement again before removing the old instance. It finishes one slot before starting the next. To roll back, dispatch `deploy` with the previous image digest.
 
-### Live browser test
+#### Live browser test
 
 1. Publish a baseline image, then run **OCI rolling deployment** with `deploy` and the baseline image digest.
 2. The default listener is private and can be accessed through OCI Bastion port forwarding. For a public IP on this counter-only demo, set `OCI_BROWSER_HTTP_CIDR` in the `oci-infra` environment and apply Terraform before creating the live load balancer. Use your browser's public IPv4 address with a `/32` prefix to restrict access. Open the resulting HTTP URL and refresh it to see the session and database counters grow.
@@ -87,7 +91,7 @@ During a rollout, the workflow registers a replacement, waits for its `/ready` c
 
 The demo listener uses HTTP and is intended for demonstration data. PHP still uses TLS to contact MySQL and Valkey. With the OCI-managed MySQL self-signed certificate, the workflow requires a negotiated TLS connection on the private network. To verify the MySQL host and CA as well, configure the database certificate and set `DB_CA_PEM` in the deployment environment. A production public endpoint needs an HTTPS listener, hostname, certificate, and appropriate ingress rules. [OCI Bastion port forwarding](https://docs.oracle.com/en-us/iaas/Content/Bastion/Tasks/create-session-port-forwarding.htm) · [OCI MySQL security certificates](https://docs.oracle.com/en-us/iaas/mysql-database/doc/updating-security-certificate.html)
 
-## Bitbucket
+### Bitbucket
 
 The OCI CLI Marketplace action is useful for individual OCI CLI commands. This project uses Docker for building and publishing the image, Terraform for provisioning, and Bash scripts that run in either CI system. Use a Linux/AMD64 Bitbucket runner with Docker. Use Terraform 1.15.8 for the infrastructure step. Store the corresponding secrets as secured deployment variables.
 
