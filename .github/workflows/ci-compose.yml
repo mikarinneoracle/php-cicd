@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: mikarinneoracle/ci-compose
-          ref: 3ac06d6b63d290c7f0f33819860c8ef2bce24900
+          ref: f8c6f4c4c8d4285893b358c28592d4158dede17d
           path: ci-compose
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
