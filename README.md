@@ -151,11 +151,11 @@ Both volumes are `EMPTYDIR`. The app and LogWriter see the same `app.log` throug
 
 ### Network
 
-For `php-cicd-compose`, reuse the demo VCN. Configure the new OCI Load Balancer in subnet `php-cicd-lb` and place the Container Instances in private subnet `php-cicd-app` with the `php-cicd-app` NSG on their VNICs.
+For `php-cicd-compose`, reuse the demo VCN. Configure the new OCI Load Balancer in subnet `php-cicd-lb` and place the Container Instances in private subnet `php-cicd-app`. For the demo's NSG-based setup, attach the `php-cicd-app` NSG to the application VNICs.
 
 #### Allow backend readiness probes before deployment
 
-In OCI, add these two stateful rules to the existing `php-cicd-app` NSG once. The CI Compose controller probes each replica's private IP on `/ready` before registering it with the LB. The rules apply to all instances attached to this NSG, including the first demo.
+The CI Compose controller probes each replica's private IP on `/ready` before registering it with the LB. Allow that traffic in the application subnet's security list or, for the demo's NSG-based setup, add these two stateful rules to the existing `php-cicd-app` NSG once. Those NSG rules also apply to any Part 1 instances attached to that group.
 
 | Direction | Source or destination type | Source or destination | Protocol | Destination port |
 | --- | --- | --- | --- | --- |
@@ -166,7 +166,9 @@ If the master becomes healthy and an active replica stays `NOT_REGISTERED`, chec
 
 #### Attach the LB NSG after creation
 
-After CI Compose creates the new load balancer, copy its OCID and the OCID of the existing `php-cicd-lb` NSG. Attach that NSG with OCI CLI before waiting for the `/ready` backend checks to pass.
+Attaching an NSG is optional. Skip this step if the subnet security lists already allow client traffic to the listener and traffic from the load balancer to the backends, including health checks. [OCI Load Balancer security rules](https://docs.oracle.com/en-us/iaas/Content/Balance/Concepts/load_balancer_types.htm)
+
+If you use the demo's `php-cicd-lb` NSG, attach it with OCI CLI after CI Compose creates the load balancer and before waiting for the `/ready` backend checks to pass.
 
 ```bash
 oci lb nsg update \
