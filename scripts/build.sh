@@ -47,7 +47,7 @@ case "${1:-}" in
     fi
     printf '%s@%s\n' "$image" "$digest"
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-      printf 'image=%s@%s\ndigest=%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+      printf 'image=%s@%s\ndigest=%s\n' "$image" "$digest" "$digest" >> "$GITHUB_OUTPUT"
     fi
     ;;
   *)

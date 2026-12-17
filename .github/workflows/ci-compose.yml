@@ -53,7 +53,9 @@ jobs:
           OCIR_REPOSITORY: ${{ vars.OCIR_REPOSITORY }}
           IMAGE_TAG: ci-compose-${{ github.sha }}
       - name: Record published digest
-        run: printf 'Sidecar image digest `%s`\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'Sidecar image digest `%s`\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
 

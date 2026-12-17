@@ -88,6 +88,8 @@ def run():
     group = os.environ["CI_COMPOSE_GROUP_ID"]
     if not UUID.fullmatch(group):
         raise ValueError("Invalid target group ID.")
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", os.environ.get("IMAGE_DIGEST", "")):
+        raise ValueError("Missing or invalid published OCIR image digest.")
     store = json.loads(os.environ["CI_COMPOSE_CONFIG_STORE"])
     entry, = store["configs"]
     config_id = entry["id"]
