@@ -95,8 +95,9 @@ try {
             $sessionVisits = sessionVisits();
             $db->exec('UPDATE counters SET visits = LAST_INSERT_ID(visits + 1) WHERE id = 1');
             $total = (int) $db->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+            $serverAddress = filter_var($_SERVER['SERVER_ADDR'] ?? '', FILTER_VALIDATE_IP);
             echo json_encode([
-                'instance' => setting('INSTANCE_NAME', gethostname()),
+                'instance' => setting('INSTANCE_NAME', $serverAddress ?: gethostname()),
                 'release' => setting('RELEASE_ID', 'local'),
                 'change-description' => 'Second live rolling update test.',
                 'session_visits' => $sessionVisits,
