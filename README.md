@@ -157,27 +157,13 @@ The command replaces the full NSG list. Include the OCIDs of any other NSGs that
 
 ### Run a headless rolling update from GitHub Actions
 
-Use a private deployment repository with this workflow and a trusted self-hosted runner labelled `ci-compose` on the same host as CI Compose. Start CI Compose on that host with `npm run prod` and keep its API on loopback. The server uses its existing OCI profile and saved `php-cicd-compose` configuration. The Actions job uses Python 3 and the CI Compose REST API. Application credentials stay in Vault.
+Push an application change to `main`. **CI Compose sidecar deployment** builds the image, publishes it to OCIR and starts a fresh CI Compose process on a GitHub-hosted runner. The rollout step sends the published digest to the image-only REST endpoint and follows the returned job. CI Compose preserves the existing load balancer, each member's NSGs, and the per-container mounts. Completion requires all backends to be healthy with the requested digest.
 
-Configure the private repository's GitHub environment `ci-compose` with the following settings.
+The `oci-infra` GitHub environment supplies the existing OCI profile, API key, region, compartment and private state bucket. Add `CI_COMPOSE_CONFIG_STORE` with the saved configuration-store JSON containing only the selected entry and its original ID. Add `CI_COMPOSE_GROUP_ID` with the managed group ID. Both are environment secrets. The runner writes its own OCI config path and profile into the temporary Compose configuration. VaultReader still retrieves the app credentials from OCI Vault.
 
-| Setting | Value |
-| --- | --- |
-| Secret `OCI_COMPARTMENT_OCID` | Compartment containing the deployed group |
-| Variable `OCI_REGION` | `eu-frankfurt-1` for the demo |
-| Variable `OCI_APP_IMAGE_REPOSITORY` | Repository path such as `fra.ocir.io/<namespace>/php-cicd`, without a tag or digest |
-| Variable `CI_COMPOSE_CONFIG_ID` | ID of the saved CI Compose configuration |
-| Variable `CI_COMPOSE_GROUP_ID` | ID of the existing managed group in that configuration |
-| Variable `CI_COMPOSE_APP_NAME` | `php` |
-| Variable `CI_COMPOSE_URL` | Optional. Defaults to `http://127.0.0.1:3000` |
+The runner restores and saves the group's checkpoint in the private OCI Object Storage bucket. A previously interrupted job with a saved running checkpoint continues before another rollout starts. If the runner stopped before it could save the first checkpoint, review the group before another deployment. Use the same saved configuration ID and avoid editing the group from another CI Compose server during the rollout.
 
-Use a CI Compose build that saves the source VNIC settings before replacing the master. Grant the Container Instances pull access to the private OCIR repository through the resource principal.
-
-1. Publish the image and copy its `sha256:…` digest from the workflow summary. The public example repository supports `publish` on its GitHub-hosted runner.
-2. On the private deployment repository's `main` branch, dispatch `preview` with the digest. It validates the selected configuration, the live master and sidecars, and at least two healthy backends. It runs without a browser session.
-3. Dispatch `roll` with the same digest. The workflow submits the replacement to CI Compose, follows its rolling job, and checks the target digest, sidecar mounts and app NSGs on every backend behind the same LB. It supplies the per-container mounts from the table above, including the LogWriter mount at `/var/log`. The private repository can also use `publish-and-roll` to publish a new image and pass its digest directly to the rollout. For this option, set up the private repository's `ocir` environment as described under [GitHub Actions](#github-actions).
-
-[GitHub runner security](https://docs.github.com/en/actions/reference/security/secure-use)
+The workflow also supports manual `publish`, `roll` and `publish-and-roll` runs on `main`. `roll` takes the published `sha256:…` digest. [CI Compose image-only rollout API](https://github.com/mikarinneoracle/ci-compose/blob/3ac06d6b63d290c7f0f33819860c8ef2bce24900/LOCAL_REST_ENDPOINTS.md#image-only-rolling-updates-from-ci)
 
 ### Live rolling update test
 

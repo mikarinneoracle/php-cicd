@@ -1,15 +1,25 @@
 name: CI Compose sidecar deployment
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'db/**'
+      - Dockerfile
+      - .dockerignore
+      - scripts/build.sh
+      - 'scripts/ci-compose-*'
+      - .github/workflows/ci-compose.yml
   workflow_dispatch:
     inputs:
       operation:
-        description: Publish the sidecar image, preview the CI Compose group, or roll the group
+        description: Publish the sidecar image or roll the CI Compose group
         type: choice
-        options: [publish, preview, roll, publish-and-roll]
+        options: [publish, roll, publish-and-roll]
         default: publish
       digest:
-        description: Published sidecar image digest for preview or roll
+        description: Published sidecar image digest for roll
         type: string
 
 permissions:
@@ -21,7 +31,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (inputs.operation == 'publish' || (inputs.operation == 'publish-and-roll' && github.event.repository.private))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'publish' || inputs.operation == 'publish-and-roll')
     runs-on: ubuntu-latest
     environment: ocir
     timeout-minutes: 20
@@ -47,36 +57,44 @@ jobs:
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
 
-  runner-policy:
-    if: github.ref == 'refs/heads/main' && inputs.operation != 'publish' && github.event.repository.private == false
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          echo "Run the CI Compose preview or rollout from the private deployment repository."
-          exit 1
-
   deployment:
     needs: publish
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event.repository.private &&
-        ((inputs.operation == 'publish-and-roll' && needs.publish.result == 'success') ||
-         ((inputs.operation == 'preview' || inputs.operation == 'roll') && needs.publish.result == 'skipped')) }}
-    runs-on: [self-hosted, ci-compose]
-    environment: ci-compose
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+        (((github.event_name == 'push' || inputs.operation == 'publish-and-roll') && needs.publish.result == 'success') ||
+         (inputs.operation == 'roll' && needs.publish.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    environment: oci-infra
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Run headless CI Compose deployment
-        run: python3 scripts/ci-compose-roll.py "$OPERATION" --digest "$IMAGE_DIGEST"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: mikarinneoracle/ci-compose
+          ref: 3ac06d6b63d290c7f0f33819860c8ef2bce24900
+          path: ci-compose
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install runner dependencies
+        run: |
+          npm ci --omit=dev --prefix ci-compose
+          python3 -m venv "$RUNNER_TEMP/compose-oci"
+          "$RUNNER_TEMP/compose-oci/bin/pip" install 'oci==2.187.0'
+      - name: Roll the PHP image through CI Compose
+        run: |
+          "$RUNNER_TEMP/compose-oci/bin/python" scripts/ci-compose-runner.py ci-compose
         env:
-          OPERATION: ${{ inputs.operation == 'publish-and-roll' && 'roll' || inputs.operation }}
-          IMAGE_DIGEST: ${{ inputs.operation == 'publish-and-roll' && needs.publish.outputs.digest || inputs.digest }}
-          OCI_REGION: ${{ vars.OCI_REGION }}
+          IMAGE_DIGEST: ${{ inputs.operation == 'roll' && inputs.digest || needs.publish.outputs.digest }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
           OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
-          OCI_APP_IMAGE_REPOSITORY: ${{ vars.OCI_APP_IMAGE_REPOSITORY }}
-          CI_COMPOSE_URL: ${{ vars.CI_COMPOSE_URL }}
-          CI_COMPOSE_APP_NAME: ${{ vars.CI_COMPOSE_APP_NAME }}
-          CI_COMPOSE_CONFIG_ID: ${{ vars.CI_COMPOSE_CONFIG_ID }}
-          CI_COMPOSE_GROUP_ID: ${{ vars.CI_COMPOSE_GROUP_ID }}
+          OCI_CONFIG_PROFILE: ${{ vars.OCI_CONFIG_PROFILE }}
+          OCI_CLI_CONFIG: ${{ secrets.OCI_CLI_CONFIG }}
+          OCI_API_PRIVATE_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+          OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+          OCI_STATE_BUCKET: ${{ secrets.OCI_STATE_BUCKET }}
+          CI_COMPOSE_CONFIG_STORE: ${{ secrets.CI_COMPOSE_CONFIG_STORE }}
+          CI_COMPOSE_GROUP_ID: ${{ secrets.CI_COMPOSE_GROUP_ID }}
