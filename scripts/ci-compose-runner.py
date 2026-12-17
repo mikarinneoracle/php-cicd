@@ -10,6 +10,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
+from copy import deepcopy
 from pathlib import Path
 
 import oci
@@ -25,6 +27,22 @@ const http = require('node:http');
 const listen = http.Server.prototype.listen;
 http.Server.prototype.listen = function(port, callback) {
   return listen.call(this, port, '127.0.0.1', callback);
+};
+// OCI GET adds these Linux defaults even when the original CREATE omitted them.
+// Some tenancies reject the optional CREATE field. Preserve configured settings.
+const { OciAdapter } = require('./server/autoscaling/oci');
+const createChild = OciAdapter.prototype.createChild;
+const isEmpty = (context, defaults) => context && Object.entries(context).every(([key, value]) =>
+  Object.hasOwn(defaults, key) && (value == null || JSON.stringify(value) === JSON.stringify(defaults[key])));
+OciAdapter.prototype.createChild = function(details, token) {
+  const instance = structuredClone(details);
+  if (isEmpty(instance.securityContext, { securityContextType: 'LINUX', fsGroup: null,
+    fsGroupChangePolicy: 'ALWAYS', supplementalGroups: [], sysctls: [] })) delete instance.securityContext;
+  for (const container of instance.containers) {
+    if (isEmpty(container.securityContext, { securityContextType: 'LINUX',
+      isNonRootUserCheckEnabled: false, isRootFileSystemReadonly: false })) delete container.securityContext;
+  }
+  return createChild.call(this, instance, token);
 };
 require('./server.js');
 """
@@ -83,6 +101,33 @@ def read_job(directory, config_id, group, baseline):
     return job
 
 
+def repair_rejected_master(job, auth, compartment, group):
+    if (job.get("error") != "OCI or validation error 404: User not whitelisted to use securityContext parameter"
+            or not job.get("imageRollout") or not job.get("originalDeleted") or job.get("replacementId")
+            or any(step.get("newId") or step.get("removed") for step in job["steps"])):
+        raise RuntimeError("The group's previous rollout failed. Review its private checkpoint before deploying again.")
+    context = job["plan"]["details"].get("securityContext") or {}
+    defaults = {"securityContextType": "LINUX", "fsGroup": None, "fsGroupChangePolicy": "ALWAYS",
+                "supplementalGroups": [], "sysctls": []}
+    if not context or any(key not in defaults or value not in (None, defaults[key]) for key, value in context.items()):
+        raise RuntimeError("The rejected master has custom security settings; review it before resuming.")
+    instances = oci.pagination.list_call_get_all_results(
+        oci.container_instances.ContainerInstanceClient(auth).list_container_instances, compartment_id=compartment,
+    ).data
+    if any((item.freeform_tags or {}).get("ciComposeGroup") == group
+           and item.freeform_tags.get("ciComposeRole") == "master" and item.lifecycle_state != "DELETED"
+           for item in instances):
+        raise RuntimeError("A master already exists; review before resuming the rejected create.")
+    token = str(uuid.uuid4())
+    job["plan"]["operation"]["t"] = token
+    details = job["plan"]["details"]
+    for resource in [details, *details["containers"]]:
+        resource["freeformTags"]["ciComposeOperation"] = token
+    job["status"] = "running"
+    job.pop("error", None)
+    print("Resuming the OCI-rejected master create with the original deployment settings.", flush=True)
+
+
 def run():
     compose = Path(sys.argv[1]).resolve()
     group = os.environ["CI_COMPOSE_GROUP_ID"]
@@ -106,11 +151,16 @@ def run():
     saved = Checkpoint(oci.object_storage.ObjectStorageClient(auth), os.environ["OCI_NAMESPACE"],
                        os.environ["OCI_STATE_BUCKET"], group)
     previous = saved.load()
-    previous_job = previous.get("job") if previous else None
+    previous_job = deepcopy(previous.get("job")) if previous else None
     if previous and previous.get("pending") and not previous_job:
         raise RuntimeError("The previous runner stopped before the first checkpoint was saved. Review the group in OCI.")
-    if previous_job and previous_job["status"] == "failed":
-        raise RuntimeError("The group's previous rollout failed. Review its private checkpoint before deploying again.")
+    if previous_job:
+        if (previous_job["configId"] != config_id or previous_job["plan"]["settings"]["groupId"] != group
+                or not UUID.fullmatch(previous_job["id"])):
+            raise RuntimeError("The previous checkpoint belongs to a different configuration.")
+        if previous_job["status"] == "failed":
+            repair_rejected_master(previous_job, auth, selected["compartmentId"], group)
+            saved.save({"pending": False, "job": previous_job})
 
     with tempfile.TemporaryDirectory(prefix="ci-compose-oci-") as temporary:
         key = Path(temporary) / "key.pem"
@@ -125,9 +175,6 @@ def run():
         auth_env.update(PORT="3000", CONFIG_ID=config_id, GROUP_ID=group)
         baseline = None
         if previous_job and previous_job["status"] == "running":
-            if (previous_job["configId"] != config_id or previous_job["plan"]["settings"]["groupId"] != group
-                    or not UUID.fullmatch(previous_job["id"])):
-                raise RuntimeError("The previous checkpoint belongs to a different configuration.")
             baseline = previous_job["id"]
             previous_job["requestConfig"].update(configPath=str(profile), profile="DEFAULT")
             (checkpoints / f"{baseline}.json").write_text(json.dumps(previous_job))
