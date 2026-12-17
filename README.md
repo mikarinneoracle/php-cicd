@@ -126,7 +126,13 @@ Run **CI Compose sidecar deployment → publish** on `main` to build the sidecar
 
 ### Configure the CI Compose group
 
-Create a dedicated CI Compose configuration and group with at least two app instances, an HTTP backend on port 80, and an LB health check that expects HTTP 200 from `/ready`. Use a private application subnet. Use the image's default startup command and container security settings. The entrypoint copies the VaultReader file to a location readable by the Apache workers with restricted permissions, then starts Apache.
+Create a dedicated CI Compose configuration and use a private subnet for the application instances.
+
+1. On the **LB and Auto Scaling** card, select **+ Add**, turn on **Enable Load Balancing**, and choose **OCI Load Balancer**.
+2. Set the minimum to two instances total, including the master. Configure an HTTP backend on port 80 and a health check that expects HTTP 200 from `/ready` on port 80. The controller maintains the minimum even when automatic scale-out is off.
+3. Save the card, then create the deployment group from the configuration. CI Compose creates the load balancer when it deploys the group. [CI Compose load balancing setup](https://github.com/mikarinneoracle/ci-compose#lb-and-auto-scaling)
+
+Use the image's default startup command and keep the default Linux security context. The entrypoint copies the VaultReader file to a location readable by the Apache workers with restricted permissions, then starts Apache.
 
 Before creating the group, create the `php-cicd-connections` secret in OCI Vault and a custom log in OCI Logging. Store both connection URIs in the secret as JSON. Enter the Secret OCID for VaultReader and the custom Log OCID for LogWriter. The sidecars use these existing resources at runtime.
 
