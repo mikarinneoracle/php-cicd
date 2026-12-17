@@ -97,6 +97,8 @@ On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$B
 
 ## Part 2 — CI Compose, VaultReader and LogWriter
 
+![Three-step CI Compose workflow. Build a sidecar-ready app container with Codex skills, deploy and test high availability with the CI Compose UI or skills, then automate rolling updates with GitHub Actions and headless CI Compose.](docs/images/ci-compose-delivery-process.png)
+
 ### Part 1 and Part 2 compared
 
 | Area | Part 1 · Repository-managed deployment | Part 2 · CI Compose-managed deployment |
