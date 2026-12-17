@@ -12,3 +12,4 @@ crash*.log
 .oci/
 .terraformrc
 *.tfstate.*
+/php-cicd-compose.deployment.json
