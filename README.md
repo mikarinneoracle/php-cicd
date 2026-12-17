@@ -110,13 +110,11 @@ On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$B
 
 ### Why use sidecars for OCI integrations?
 
-PHP connects directly to MySQL and Valkey using standard drivers and connection URIs. The demo uses two independently deployable sidecars for OCI-specific work. VaultReader retrieves those URIs from OCI Vault, and LogWriter sends local log records to OCI Logging. Application developers work with the connection settings and files. The sidecars own the OCI SDK, authentication, and API calls.
+The demo exercises two reusable sidecars. VaultReader fetches the MySQL and Valkey connection URIs from OCI Vault, and LogWriter forwards application logs to OCI Logging. PHP reads the connection file, connects using standard drivers, and writes to a local log file. The sidecars handle OCI authentication and service calls, so application developers can use these integrations without learning the OCI SDK or implementing request signing.
 
-The same pattern can support additional integrations. For example, a sidecar could expose a small local HTTP API for invoking an approved OCI Generative AI model, or make selected Object Storage files available through a shared volume. The application developer uses that local interface without implementing OCI request signing or learning the OCI SDK. The demo exercises the Vault and Logging integrations.
+In the CI Compose editor for the PHP container, turn on **Disable OCI resource principal access**. Keep access enabled for VaultReader, LogWriter, and the managed controller, which use the Container Instance identity for their OCI calls. This blocks PHP from using that identity if the application container is compromised. Scope the instance's IAM policies to the OCI operations the sidecars and controller need. [CI Compose resource principal controls](https://github.com/mikarinneoracle/ci-compose#latest-updates)
 
-A narrow sidecar interface can limit what the application can request, while OCI IAM limits what the workload identity can do. OCI lets you disable access to the Container Instance resource principal for the application container while leaving it enabled for sidecars that need it. This demo currently leaves principal access enabled for PHP. [OCI Container Instance resource settings](https://docs.oracle.com/en-us/iaas/tools/terraform-provider-oci/latest/docs/r/container_instances_container_instance.html)
-
-For ongoing access to private Object Storage objects, an authenticated sidecar can keep pre-authenticated request (PAR) URLs out of the application. Anyone who obtains a PAR URL can exercise its granted permissions while the request is active. [Object Storage pre-authenticated requests](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingpreauthenticatedrequests.htm)
+For an existing group, apply the setting through **Edit → Save** on the managed master. CI Compose records the setting in the deployment's `ciComposeResourcePrincipals` tag. The GitHub Actions image-only rollout preserves each container's live access setting.
 
 Run **CI Compose sidecar deployment → publish** on `main` to build the sidecar image and publish `ci-compose-<commit-sha>` to the same OCIR repository. The workflow summary shows the digest. Use that tag or digest when creating the CI Compose group.
 
