@@ -97,6 +97,19 @@ On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$B
 
 ## Part 2 — CI Compose, VaultReader and LogWriter
 
+### Part 1 and Part 2 compared
+
+| Area | Part 1 · Repository-managed deployment | Part 2 · CI Compose-managed deployment |
+| --- | --- | --- |
+| Deployment configuration | Terraform provisions shared infrastructure. This repository's deployment script defines the application instances, load balancer, and readiness checks. | A saved CI Compose configuration defines the managed group, load balancer, readiness checks, volumes, and sidecars. Use the same configuration for manual updates in CI Compose and headless updates in CI. |
+| Rolling updates | The deployment script creates replacements, probes readiness, drains the old backends, and removes the old instances. | CI Compose runs the rolling update on the existing load balancer. Its image-only API takes a container name and image digest. CI Compose verifies backend health and the requested digest on every member before reporting success. |
+| GitHub Actions | Builds and publishes the image, then invokes the repository's deployment logic. | Builds and publishes the image, starts CI Compose with the saved configuration, submits the rollout, and follows its status. The runner also persists rollout state so a later run can resume an interrupted job. |
+| MySQL and Valkey credentials | The deployment workflow supplies connection settings to PHP through container environment variables. | The reusable VaultReader sidecar fetches the connection URIs from OCI Vault and writes them to a shared volume that PHP mounts read-only. PHP uses its standard MySQL and Redis clients. |
+| Application logs | PHP and Apache write container logs. Forwarding to a custom OCI log would require a separate integration. | PHP writes a local log file. The reusable LogWriter sidecar ships it from the shared volume to OCI Logging. |
+| OCI SDK and IAM | The deployment script uses the OCI SDK with the deployment identity. PHP uses service-specific clients to reach MySQL and Valkey. | PHP needs neither an OCI SDK nor OCI API credentials to read the connection file or write the log. The sidecars handle the OCI API calls using the Container Instance resource principal. Scope the IAM policy to the operations and resources those components need. |
+
+VaultReader and LogWriter are separate container images with file-based interfaces, so the app image can be built and rolled independently of the OCI integrations. OCI grants IAM permissions to the Container Instance resource principal. Access to that principal is a separate per-container setting and remains enabled for PHP in this demo. [OCI Container Instance resource settings](https://docs.oracle.com/en-us/iaas/tools/terraform-provider-oci/latest/docs/r/container_instances_container_instance.html)
+
 Run **CI Compose sidecar deployment → publish** on `main` to build the sidecar image and publish `ci-compose-<commit-sha>` to the same OCIR repository. The workflow summary shows the digest. Use that tag or digest when creating the CI Compose group.
 
 ### Configure the CI Compose group
@@ -163,11 +176,15 @@ The `oci-infra` GitHub environment supplies the existing OCI profile, API key, r
 
 The runner restores and saves the group's checkpoint in the private OCI Object Storage bucket. A previously interrupted job with a saved running checkpoint continues before another rollout starts. If the runner stopped before it could save the first checkpoint, review the group before another deployment. Use the same saved configuration ID and avoid editing the group from another CI Compose server during the rollout.
 
+The runner includes a compatibility workaround for the pinned CI Compose version. OCI returned default `securityContext` fields for an existing instance but rejected those fields when CI Compose sent them on replacement creation. The workaround omits default-only settings from the create request and preserves explicit settings.
+
 The workflow also supports manual `publish`, `roll` and `publish-and-roll` runs on `main`. `roll` takes the published `sha256:…` digest. [CI Compose image-only rollout API](https://github.com/mikarinneoracle/ci-compose/blob/3ac06d6b63d290c7f0f33819860c8ef2bce24900/LOCAL_REST_ENDPOINTS.md#image-only-rolling-updates-from-ci)
 
 ### Live rolling update test
 
 The manual CI Compose rollout replaced the master and replica in order. Both replacements retained the application NSG and passed readiness on the same OCI Load Balancer. All 230 sampled requests succeeded, and `session_visits` increased from 1 to 230 on one cookie as traffic moved between the backends.
+
+The GitHub-hosted follow-up deployed a change to the application's `change-description` field. Both backends ended healthy on the existing load balancer with the image digest published by the workflow. A single-cookie probe recorded 256 successful requests with no session counter resets or gaps while traffic moved between instances. The new instances served requests using the VaultReader-supplied connections, and OCI Logging received application records from LogWriter. [GitHub Actions test run](https://github.com/mikarinneoracle/php-cicd/actions/runs/50044152273)
 
 ![CI Compose dashboard showing the two healthy backends and the redacted public load balancer address](docs/images/ci-compose-healthy-group.png)
 
