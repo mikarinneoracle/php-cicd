@@ -97,13 +97,13 @@ On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$B
 
 ## Part 2 — CI Compose, VaultReader and LogWriter
 
-Run **CI Compose sidecar deployment → publish** on `main` to build the sidecar image and publish `ci-compose-<commit-sha>` to the same OCIR repository. The workflow summary shows the digest. Use that tag or digest when creating the CI Compose group. The first demo keeps its existing image and workflows.
+Run **CI Compose sidecar deployment → publish** on `main` to build the sidecar image and publish `ci-compose-<commit-sha>` to the same OCIR repository. The workflow summary shows the digest. Use that tag or digest when creating the CI Compose group.
 
 ### Configure the CI Compose group
 
 Create a dedicated CI Compose configuration and group with at least two app instances, an HTTP backend on port 80, and an LB health check that expects HTTP 200 from `/ready`. Use a private application subnet. Use the image's default startup command and container security settings. The entrypoint copies the VaultReader file to a location readable by the Apache workers with restricted permissions, then starts Apache.
 
-Store both connection URIs in one OCI Vault secret as JSON. VaultReader takes one Secret OCID and writes a single file.
+Before creating the group, create the `php-cicd-connections` secret in OCI Vault and a custom log in OCI Logging. Store both connection URIs in the secret as JSON. Enter the Secret OCID for VaultReader and the custom Log OCID for LogWriter. The sidecars use these existing resources at runtime.
 
 ```json
 {
@@ -122,21 +122,67 @@ Percent-encode special characters in usernames and passwords. The MySQL database
 
 Both volumes are `EMPTYDIR`. The app and LogWriter see the same `app.log` through their respective mounts. Log entries contain request status and release metadata. Keep the Vault secret, log and sidecars in the same OCI region, with the Container Instance resource principal granted access to the selected secret and log. The current VaultReader reads the CURRENT secret at startup, so roll the group to pick up a new secret version. Keep both credential versions valid during a credential rollover.
 
-### Export and roll
+### Network
 
-1. Export the managed group from CI Compose as a ZIP-upload stack in OCI Resource Manager. This stack is the read-only template for the Actions workflow. CI Compose remains the sole owner of the source group's rolling updates. The export can create an independent copy if applied, so keep it as a template for this demo.
-2. Run `preview` from the private deployment repository. The workflow downloads the export, verifies the compartment, group, sidecar settings and two healthy backends, and compares the template to a fresh CI Compose export. Re-export if the topology, environment settings or sidecars change.
-3. Run `roll` with the published digest. CI Compose replaces group members using its own rolling-update operation. The workflow follows the job and verifies the unchanged load balancer, health and image digest on each replacement. Keep at least two healthy instances before rolling, and expect serving capacity to dip while a group member is being replaced.
+For `php-cicd-compose`, reuse the demo VCN. Configure the new OCI Load Balancer in subnet `php-cicd-lb` and place the Container Instances in private subnet `php-cicd-app` with the `php-cicd-app` NSG on their VNICs.
 
-The managed export cannot copy OCI-masked image-pull passwords. Use Container Instance resource-principal pull permissions compatible with your registry, or an approved registry location that the group's instances can pull from without masked credentials. The OCIR repository used by the demo is private.
+#### Allow backend readiness probes before deployment
 
-For `preview` and `roll`, run this workflow from a private deployment repository with a trusted self-hosted runner labelled `ci-compose` on the same host as CI Compose. Keep the CI Compose API on loopback. The public example repository supports the image publication job.
+In OCI, add these two stateful rules to the existing `php-cicd-app` NSG once. The CI Compose controller probes each replica's private IP on `/ready` before registering it with the LB. The rules apply to all instances attached to this NSG, including the first demo.
 
-Configure its GitHub environment `ci-compose` with:
+| Direction | Source or destination type | Source or destination | Protocol | Destination port |
+| --- | --- | --- | --- | --- |
+| Ingress | Network security group | `php-cicd-app` | TCP | 80 |
+| Egress | Network security group | `php-cicd-app` | TCP | 80 |
 
-- Secrets `OCI_CLI_CONFIG`, `OCI_API_PRIVATE_KEY`, `OCI_COMPARTMENT_OCID`, and `OCI_RM_STACK_ID`.
-- Variables `OCI_REGION`, optional `OCI_CONFIG_PROFILE`, `OCI_APP_IMAGE_REPOSITORY` with no tag or digest, `CI_COMPOSE_CONFIG_ID`, `CI_COMPOSE_GROUP_ID`, `CI_COMPOSE_APP_NAME`, and optional `CI_COMPOSE_URL` (defaults to `http://127.0.0.1:3000`).
+If the master becomes healthy and an active replica stays `NOT_REGISTERED`, check both rules. [OCI network security group rules](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/networksecuritygroups.htm)
 
-The Actions signing key needs read access to the selected Resource Manager stack and its configuration, and permission to list jobs on the stack. The workflow rejects stacks with a record of an Apply job. CI Compose uses its own selected configuration for the rollout. Application passwords remain in Vault.
+#### Attach the LB NSG after creation
 
-[Resource Manager stack configuration](https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/get-stack-tf-config.htm) · [GitHub runner security](https://docs.github.com/en/actions/reference/security/secure-use)
+After CI Compose creates the new load balancer, copy its OCID and the OCID of the existing `php-cicd-lb` NSG. Attach that NSG with OCI CLI before waiting for the `/ready` backend checks to pass.
+
+```bash
+oci lb nsg update \
+  --config-file ~/.oci/config \
+  --profile DEFAULT \
+  --region eu-frankfurt-1 \
+  --load-balancer-id '<new-load-balancer-ocid>' \
+  --nsg-ids '["<php-cicd-lb-nsg-ocid>"]' \
+  --wait-for-state SUCCEEDED
+```
+
+The command replaces the full NSG list. Include the OCIDs of any other NSGs that should stay attached. Once the update succeeds, verify that both backends report healthy in CI Compose. This is a one-time step per load balancer. CI Compose rolling updates reuse the same load balancer.
+
+[OCI CLI reference for `lb nsg update`](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/lb/nsg/update.html)
+
+### Run a headless rolling update from GitHub Actions
+
+Use a private deployment repository with this workflow and a trusted self-hosted runner labelled `ci-compose` on the same host as CI Compose. Start CI Compose on that host with `npm run prod` and keep its API on loopback. The server uses its existing OCI profile and saved `php-cicd-compose` configuration. The Actions job uses Python 3 and the CI Compose REST API. Application credentials stay in Vault.
+
+Configure the private repository's GitHub environment `ci-compose` with the following settings.
+
+| Setting | Value |
+| --- | --- |
+| Secret `OCI_COMPARTMENT_OCID` | Compartment containing the deployed group |
+| Variable `OCI_REGION` | `eu-frankfurt-1` for the demo |
+| Variable `OCI_APP_IMAGE_REPOSITORY` | Repository path such as `fra.ocir.io/<namespace>/php-cicd`, without a tag or digest |
+| Variable `CI_COMPOSE_CONFIG_ID` | ID of the saved CI Compose configuration |
+| Variable `CI_COMPOSE_GROUP_ID` | ID of the existing managed group in that configuration |
+| Variable `CI_COMPOSE_APP_NAME` | `php` |
+| Variable `CI_COMPOSE_URL` | Optional. Defaults to `http://127.0.0.1:3000` |
+
+Use a CI Compose build that saves the source VNIC settings before replacing the master. Grant the Container Instances pull access to the private OCIR repository through the resource principal.
+
+1. Publish the image and copy its `sha256:…` digest from the workflow summary. The public example repository supports `publish` on its GitHub-hosted runner.
+2. On the private deployment repository's `main` branch, dispatch `preview` with the digest. It validates the selected configuration, the live master and sidecars, and at least two healthy backends. It runs without a browser session.
+3. Dispatch `roll` with the same digest. The workflow submits the replacement to CI Compose, follows its rolling job, and checks the target digest, sidecar mounts and app NSGs on every backend behind the same LB. It supplies the per-container mounts from the table above, including the LogWriter mount at `/var/log`. The private repository can also use `publish-and-roll` to publish a new image and pass its digest directly to the rollout. For this option, set up the private repository's `ocir` environment as described under [GitHub Actions](#github-actions).
+
+[GitHub runner security](https://docs.github.com/en/actions/reference/security/secure-use)
+
+### Live rolling update test
+
+The manual CI Compose rollout replaced the master and replica in order. Both replacements retained the application NSG and passed readiness on the same OCI Load Balancer. All 230 sampled requests succeeded, and `session_visits` increased from 1 to 230 on one cookie as traffic moved between the backends.
+
+![CI Compose dashboard showing the two healthy backends and the redacted public load balancer address](docs/images/ci-compose-healthy-group.png)
+
+![Two consecutive PHP responses showing distinct private backend IPs and an incrementing session counter](docs/images/ci-compose-session-across-backends.png)

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Publish the sidecar image, preview an exported stack, or roll the group
+        description: Publish the sidecar image, preview the CI Compose group, or roll the group
         type: choice
-        options: [publish, preview, roll]
+        options: [publish, preview, roll, publish-and-roll]
         default: publish
       digest:
         description: Published sidecar image digest for preview or roll
@@ -21,10 +21,12 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'publish'
+    if: github.ref == 'refs/heads/main' && (inputs.operation == 'publish' || (inputs.operation == 'publish-and-roll' && github.event.repository.private))
     runs-on: ubuntu-latest
     environment: ocir
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -54,7 +56,11 @@ jobs:
           exit 1
 
   deployment:
-    if: github.ref == 'refs/heads/main' && inputs.operation != 'publish' && github.event.repository.private
+    needs: publish
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event.repository.private &&
+        ((inputs.operation == 'publish-and-roll' && needs.publish.result == 'success') ||
+         ((inputs.operation == 'preview' || inputs.operation == 'roll') && needs.publish.result == 'skipped')) }}
     runs-on: [self-hosted, ci-compose]
     environment: ci-compose
     timeout-minutes: 80
@@ -62,21 +68,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Install OCI SDK
-        run: |
-          python3 -m venv "$RUNNER_TEMP/php-cicd-oci"
-          "$RUNNER_TEMP/php-cicd-oci/bin/python" -m pip install 'oci==2.187.0'
-      - run: |
-          "$RUNNER_TEMP/php-cicd-oci/bin/python" scripts/ci-compose-roll.py "$OPERATION" --digest "$IMAGE_DIGEST"
+      - name: Run headless CI Compose deployment
+        run: python3 scripts/ci-compose-roll.py "$OPERATION" --digest "$IMAGE_DIGEST"
         env:
-          OPERATION: ${{ inputs.operation }}
-          IMAGE_DIGEST: ${{ inputs.digest }}
-          OCI_CLI_CONFIG: ${{ secrets.OCI_CLI_CONFIG }}
-          OCI_API_PRIVATE_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
-          OCI_CONFIG_PROFILE: ${{ vars.OCI_CONFIG_PROFILE }}
+          OPERATION: ${{ inputs.operation == 'publish-and-roll' && 'roll' || inputs.operation }}
+          IMAGE_DIGEST: ${{ inputs.operation == 'publish-and-roll' && needs.publish.outputs.digest || inputs.digest }}
           OCI_REGION: ${{ vars.OCI_REGION }}
           OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
-          OCI_RM_STACK_ID: ${{ secrets.OCI_RM_STACK_ID }}
           OCI_APP_IMAGE_REPOSITORY: ${{ vars.OCI_APP_IMAGE_REPOSITORY }}
           CI_COMPOSE_URL: ${{ vars.CI_COMPOSE_URL }}
           CI_COMPOSE_APP_NAME: ${{ vars.CI_COMPOSE_APP_NAME }}
