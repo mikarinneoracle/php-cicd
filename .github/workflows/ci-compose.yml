@@ -1,16 +1,6 @@
 name: CI Compose sidecar deployment
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'app/**'
-      - 'db/**'
-      - Dockerfile
-      - .dockerignore
-      - scripts/build.sh
-      - 'scripts/ci-compose-*'
-      - .github/workflows/ci-compose.yml
   workflow_dispatch:
     inputs:
       operation:
@@ -31,7 +21,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'publish' || inputs.operation == 'publish-and-roll')
+    if: github.ref == 'refs/heads/main' && (inputs.operation == 'publish' || inputs.operation == 'publish-and-roll')
     runs-on: ubuntu-latest
     environment: ocir
     timeout-minutes: 20
@@ -63,7 +53,7 @@ jobs:
     needs: publish
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' &&
-        (((github.event_name == 'push' || inputs.operation == 'publish-and-roll') && needs.publish.result == 'success') ||
+        ((inputs.operation == 'publish-and-roll' && needs.publish.result == 'success') ||
          (inputs.operation == 'roll' && needs.publish.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: oci-infra

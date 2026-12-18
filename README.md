@@ -18,7 +18,7 @@ Terraform provisions the shared OCI infrastructure. A GitHub Actions workflow de
 
 ### GitHub Actions
 
-- **Build PHP image** builds and checks PHP syntax for pull requests without OCI credentials. Run it manually on `main` to publish the Part 1 Linux/AMD64 image to a private OCIR repository. The tag is the Git commit SHA, and the job summary shows the image digest.
+- **Build PHP image** checks pull requests without OCI credentials. A push to `main` that changes the application, build, or Part 1 deployment files publishes the Linux/AMD64 image to private OCIR and calls **OCI rolling deployment** with the published digest. A manual run on `main` builds and publishes the image. The tag is the Git commit SHA, and the job summary shows the digest.
 - **OCI infrastructure** runs on demand from `main`. Choose `plan` to preview changes or `apply` to compute and apply a fresh plan. Public Actions logs show change counts and a generic message on failure. Run the same plan locally against the shared state to view resource-level details privately.
 
 Create GitHub environments named `oci-infra` and `ocir`. Limit both environments to deployments from `main`. Scope the OCI signing identity and the OCIR publishing identity to their respective tasks. Pull requests from forks of a public source repository run only the build job.
@@ -86,8 +86,8 @@ During a rollout, the workflow registers a replacement, waits for its `/ready` c
 
 1. Publish a baseline image, then run **OCI rolling deployment** with `deploy` and the baseline image digest.
 2. The default listener is private and can be accessed through OCI Bastion port forwarding. For a public IP on this counter-only demo, set `OCI_BROWSER_HTTP_CIDR` in the `oci-infra` environment and apply Terraform before creating the live load balancer. Use your browser's public IPv4 address with a `/32` prefix to restrict access. Open the resulting HTTP URL and refresh it to see the session and database counters grow.
-3. Commit and push a change to `main`. Run **Build PHP image** manually on `main`, then dispatch **OCI rolling deployment** with `deploy` and the published digest.
-4. Keep refreshing the same browser session while the release and instance names change. `session_visits` should keep increasing. Run `cleanup` at the end of the live test. If continuous deployment is enabled, disable it before cleanup when the demo should stay stopped.
+3. Commit and push an application change to `main`. Follow **Build PHP image** through the publish and deployment jobs.
+4. Keep refreshing the same browser session while the release and instance names change. `session_visits` should keep increasing. Run `cleanup` at the end of the live test. A later application push to `main` can start the deployment again.
 
 The demo listener uses HTTP and is intended for demonstration data. PHP still uses TLS to contact MySQL and Valkey. With the OCI-managed MySQL self-signed certificate, the workflow requires a negotiated TLS connection on the private network. To verify the MySQL host and CA as well, configure the database certificate and set `DB_CA_PEM` in the deployment environment. A production public endpoint needs an HTTPS listener, hostname, certificate, and appropriate ingress rules. [OCI Bastion port forwarding](https://docs.oracle.com/en-us/iaas/Content/Bastion/Tasks/create-session-port-forwarding.htm) · [OCI MySQL security certificates](https://docs.oracle.com/en-us/iaas/mysql-database/doc/updating-security-certificate.html)
 
@@ -109,7 +109,7 @@ On the trusted branch, run `bash scripts/build.sh build` and then `IMAGE_TAG="$B
 | --- | --- | --- |
 | Deployment configuration | Terraform provisions shared infrastructure. This repository's deployment script defines the application instances, load balancer, and readiness checks. | When load balancing is enabled in the HA configuration, CI Compose creates the OCI Load Balancer and manages the backends and readiness checks. The same saved configuration defines the volumes and sidecars for manual and headless updates. |
 | Rolling updates | The deployment script creates replacements, probes readiness, drains the old backends, and removes the old instances. | CI Compose runs the rolling update on the existing load balancer. Its image-only API takes a container name and image digest. CI Compose verifies backend health and the requested digest on every member before reporting success. |
-| GitHub Actions | Pull requests run a build check. Publishing and deployment are separate manual workflows. | A push to `main` that changes application or build files builds and publishes the image, starts CI Compose with the saved configuration, submits the rollout, and follows its status. The runner also persists rollout state so a later run can resume an interrupted job. |
+| GitHub Actions | Pull requests run a build check. Relevant pushes to `main` publish the image and trigger the Part 1 rolling deployment. | Manually run **CI Compose sidecar deployment** to publish or roll. The runner starts CI Compose with the saved configuration and persists rollout state so a later run can resume an interrupted job. |
 | MySQL and Valkey credentials | The deployment workflow supplies connection settings to PHP through container environment variables. | The reusable VaultReader sidecar fetches the connection URIs from OCI Vault and writes them to a shared volume that PHP mounts read-only. PHP uses its standard MySQL and Redis clients. |
 | Application logs | PHP and Apache write container logs. Forwarding to a custom OCI log would require a separate integration. | PHP writes a local log file. The reusable LogWriter sidecar ships it from the shared volume to OCI Logging. |
 | OCI integration | The deployment script uses the OCI SDK with the deployment identity. PHP connects to MySQL and Valkey using standard clients and connection settings. | VaultReader and LogWriter encapsulate OCI authentication and API calls. PHP reads a connection file and writes to a log file using ordinary file I/O. |
@@ -186,7 +186,7 @@ The command replaces the full NSG list. Include the OCIDs of any other NSGs that
 
 ### Run a headless rolling update from GitHub Actions
 
-Push an application change to `main`. **CI Compose sidecar deployment** builds the image, publishes it to OCIR and starts a fresh CI Compose process on a GitHub-hosted runner. The rollout step sends the published digest to the image-only REST endpoint and follows the returned job. CI Compose preserves the existing load balancer, each member's NSGs, and the per-container mounts. Completion requires all backends to be healthy with the requested digest.
+Run **CI Compose sidecar deployment → publish-and-roll** manually on `main`. The workflow builds the image, publishes it to OCIR and starts a fresh CI Compose process on a GitHub-hosted runner. The rollout step sends the published digest to the image-only REST endpoint and follows the returned job. CI Compose preserves the existing load balancer, each member's NSGs, and the per-container mounts. Completion requires all backends to be healthy with the requested digest.
 
 The `oci-infra` GitHub environment supplies the existing OCI profile, API key, region, compartment and private state bucket. Add `CI_COMPOSE_CONFIG_STORE` with the saved configuration-store JSON containing only the selected entry and its original ID. Add `CI_COMPOSE_GROUP_ID` with the managed group ID. Both are environment secrets. The runner writes its own OCI config path and profile into the temporary Compose configuration. VaultReader still retrieves the app credentials from OCI Vault.
 
@@ -194,7 +194,7 @@ The runner restores and saves the group's checkpoint in the private OCI Object S
 
 The runner includes a compatibility workaround for the pinned CI Compose version. OCI returned default `securityContext` fields for an existing instance but rejected those fields when CI Compose sent them on replacement creation. The workaround omits default-only settings from the create request and preserves explicit settings.
 
-The workflow also supports manual `publish`, `roll` and `publish-and-roll` runs on `main`. `roll` takes the published `sha256:…` digest. [CI Compose image-only rollout API](https://github.com/mikarinneoracle/ci-compose/blob/3ac06d6b63d290c7f0f33819860c8ef2bce24900/LOCAL_REST_ENDPOINTS.md#image-only-rolling-updates-from-ci)
+Choose `publish` to publish only, or `roll` with a published `sha256:…` digest to update the group. [CI Compose image-only rollout API](https://github.com/mikarinneoracle/ci-compose/blob/f8c6f4c4c8d4285893b358c28592d4158dede17d/LOCAL_REST_ENDPOINTS.md#image-only-rolling-updates-from-ci)
 
 ### Live rolling update test
 
