@@ -194,7 +194,7 @@ The runner restores and saves the group's checkpoint in the private OCI Object S
 
 The runner includes a compatibility workaround for the pinned CI Compose version. OCI returned default `securityContext` fields for an existing instance but rejected those fields when CI Compose sent them on replacement creation. The workaround omits default-only settings from the create request and preserves explicit settings.
 
-Choose `publish` to publish only, or `roll` with a published `sha256:…` digest to update the group. [CI Compose image-only rollout API](https://github.com/mikarinneoracle/ci-compose/blob/f8c6f4c4c8d4285893b358c28592d4158dede17d/LOCAL_REST_ENDPOINTS.md#image-only-rolling-updates-from-ci)
+Choose `publish` to publish only, or `roll` with a published `sha256:…` digest to update the group. [CI Compose image-only rollout API](https://github.com/mikarinneoracle/ci-compose/blob/f7dd0469d8e7139fca8f0e678f9a4142f831be55/LOCAL_REST_ENDPOINTS.md#image-only-rolling-updates-from-ci)
 
 ### Live rolling update test
 
