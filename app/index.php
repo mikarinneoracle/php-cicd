@@ -99,7 +99,7 @@ try {
             echo json_encode([
                 'instance' => setting('INSTANCE_NAME', $serverAddress ?: gethostname()),
                 'release' => setting('RELEASE_ID', 'local'),
-                'change-description' => 'Actions CI Compose image-only rolling update test.',
+                'change-description' => 'Actions CI Compose image-only rolling update test 2 XXXXXXX.',
                 'session_visits' => $sessionVisits,
                 'database_visits' => $total,
             ], JSON_THROW_ON_ERROR);
